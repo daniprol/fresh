@@ -3,6 +3,7 @@
 
 use std::io::{ErrorKind as IoErrorKind, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::env::Environment;
 use crate::error::{ErrorKind, Result, Span};
@@ -13,12 +14,21 @@ const SIGNAL_EXIT_CODE: i32 = 128;
 /// SIGPIPE: the program was writing to a pipe that nobody reads any more.
 const CLOSED_PIPE_EXIT_CODE: i32 = SIGNAL_EXIT_CODE + 13;
 
+/// Ended by SIGINT, the signal of Ctrl+C.
+pub const INTERRUPTED_EXIT_CODE: i32 = SIGNAL_EXIT_CODE + 2;
+
+/// Whether Ctrl+C was pressed. It is a global variable because the handler runs
+/// in another thread, and an "atomic" is one that threads can share safely.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
 /// An external program that was started and may still be running.
 pub struct RunningProgram {
     name: String,
     /// Where its command is in the source code, for error messages.
     span: Span,
     process: Child,
+    /// Whether a later stage reads its output.
+    feeds_next_stage: bool,
 }
 
 /// Where the output of a program goes.
@@ -44,7 +54,8 @@ pub fn start_program(
     let mut command = Command::new(name);
     command.args(arguments);
     command.env_clear().envs(&environment.variables);
-    if let Output::NextStage = output {
+    let feeds_next_stage = matches!(output, Output::NextStage);
+    if feeds_next_stage {
         command.stdout(Stdio::piped());
     }
 
@@ -77,6 +88,7 @@ pub fn start_program(
         name: name.to_string(),
         span,
         process,
+        feeds_next_stage,
     })
 }
 
@@ -108,8 +120,7 @@ impl RunningProgram {
 /// When several failed, the error is about the last one.
 pub fn wait_for_all(programs: Vec<RunningProgram>) -> Result<()> {
     let mut result = Ok(());
-    let program_count = programs.len();
-    for (index, mut program) in programs.into_iter().enumerate() {
+    for mut program in programs {
         let status = program.process.wait().map_err(|error| {
             let reason = error.to_string();
             let name = program.name.clone();
@@ -119,8 +130,7 @@ pub fn wait_for_all(programs: Vec<RunningProgram>) -> Result<()> {
 
         // In `yes | head -1`, `head` stops reading and that ends `yes`. This is
         // how pipes are meant to work, not a failure.
-        let is_last = index == program_count - 1;
-        let was_cut_short = !is_last && exit_code == CLOSED_PIPE_EXIT_CODE;
+        let was_cut_short = program.feeds_next_stage && exit_code == CLOSED_PIPE_EXIT_CODE;
 
         if exit_code != 0 && !was_cut_short {
             let name = program.name;
@@ -154,11 +164,23 @@ fn exit_code(status: ExitStatus) -> i32 {
 /// Makes Ctrl+C end the running program but not the shell.
 ///
 /// The terminal sends Ctrl+C (the SIGINT signal) to the shell and to the program
-/// it is running. Having a handler, even an empty one, keeps the shell alive.
+/// it is running. Having a handler, whatever it does, keeps the shell alive.
 /// Programs don't inherit handlers, so Ctrl+C still ends them. A script then
 /// stops too, because the program it was running failed.
+///
+/// Work inside the shell itself has to look at [`was_interrupted`].
 pub fn survive_ctrl_c() {
-    if let Err(error) = ctrlc::set_handler(|| {}) {
+    if let Err(error) = ctrlc::set_handler(|| INTERRUPTED.store(true, Ordering::Relaxed)) {
         eprintln!("fresh: Ctrl+C will also close the shell: {error}");
     }
+}
+
+/// Whether Ctrl+C was pressed since the last [`forget_interruption`].
+pub fn was_interrupted() -> bool {
+    INTERRUPTED.load(Ordering::Relaxed)
+}
+
+/// Starts afresh, so that an old Ctrl+C doesn't stop new work.
+pub fn forget_interruption() {
+    INTERRUPTED.store(false, Ordering::Relaxed);
 }

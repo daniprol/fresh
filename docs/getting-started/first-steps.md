@@ -29,7 +29,7 @@ $ git status
 $ ls -la
 ```
 
-`git` and `ls` are ordinary programs on your computer. fresh finds them through your `PATH`, starts
+`git` and `ls -la` are ordinary programs on your computer. fresh finds them through your `PATH`, starts
 them, and passes along the arguments you typed after the name.
 
 ## 3. Move around
@@ -82,7 +82,25 @@ $ sleep 60
 
 Press ++ctrl+c++. The `sleep` command stops, and fresh stays open and ready for the next command.
 
-## 7. Leave
+## 7. Look at data
+
+Without a flag, `ls` is built into fresh and gives you a table instead of text. `open` does the same for JSON, CSV,
+YAML and TOML files:
+
+```console
+$ ls docs
+$ open Cargo.toml
+```
+
+The output of other programs can become a table too:
+
+```console
+$ ps | detect columns | first 5
+```
+
+[Structured data](../guide/structured-data.md) explains what you can do with one.
+
+## 8. Leave
 
 `exit` closes the shell. You can give it a status code, which tells the program that started fresh how
 things went:
@@ -106,7 +124,7 @@ is all you need.
 
     The code below shows the design. It does not run yet.
 
-In phase 2, `ls` returns a table instead of text, so you can filter files by their real size:
+In phase 2, you can filter that table of files by their real size:
 
 ```fresh
 ls | filter(f => f.size > 1mb) | sort-by(size)

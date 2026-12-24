@@ -99,6 +99,7 @@ a line of code passes through them:
 | `builtins/` | The commands inside the shell, such as `cd` |
 | `exec.rs` | External programs: starting, pipes, waiting, ++ctrl+c++ |
 | `value.rs` | The data that goes through pipelines |
+| `table.rs` | Shows that data to people, as tables |
 | `env.rs` | Environment variables |
 | `error.rs` | Everything that can go wrong |
 
@@ -132,26 +133,22 @@ enum PipelineData {
 
 ## Bridging built-in and external commands
 
-!!! planned "Planned for phases 2 and 3"
-
-    The commands that make the most of this, such as `detect columns`, are not available yet.
-
 Each `|` joins two stages, and either one can be built-in or external. That gives four cases:
 
 | From | To | What happens |
 | --- | --- | --- |
 | Built-in | Built-in | The `Value` is handed over in memory. Nothing is turned into text. |
 | External | External | An OS pipe connects the two processes directly. |
-| Built-in | External | The `Value` is turned into text and written to the program's input. |
+| Built-in | External | The `Value` is turned into text, one line per item, and written to the program's input. |
 | External | Built-in | The built-in receives a `ByteStream`. A converter reads it and produces a `Value`. |
 
 This pipeline uses two of them:
 
 ```fresh
-docker ps | detect columns | first(3)
+docker ps | detect columns | first 3
 ```
 
 `docker` is external, so `detect columns` receives its output as a stream of bytes and turns it into a
-table. `first(3)` is built-in too, so it receives that table as it is.
+table. `first 3` is built-in too, so it receives that table as it is.
 
 The reasons behind these choices, and what they cost, are in [Design decisions](design-decisions.md).
