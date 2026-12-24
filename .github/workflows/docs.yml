@@ -1,0 +1,51 @@
+# Builds the documentation, and publishes it to GitHub Pages from `main`.
+# Pull requests only build it, so a broken link shows up before the merge.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "zensical.toml", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["docs/**", "zensical.toml", ".github/workflows/docs.yml"]
+  # Adds a "Run workflow" button, to publish again by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Zensical is young, so its version only changes on purpose.
+  ZENSICAL_VERSION: "0.1.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install "zensical==$ZENSICAL_VERSION"
+      # `--strict` fails the build on a broken link.
+      - run: zensical build --clean --strict
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # If two merges land close together, publish them one after the other.
+    concurrency:
+      group: github-pages
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment
