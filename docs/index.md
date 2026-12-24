@@ -61,14 +61,21 @@ In fresh, nothing is deleted.
 
 [Take the five-minute tour](getting-started/first-steps.md)
 
+Data keeps its shape, too. `ls` and `open` give you a table, and so does the output of any program once you
+[convert it](guide/converting-text-to-data.md):
+
+```fresh
+docker ps | detect columns | first 5
+```
+
 ## Where it is going
 
 !!! planned "Planned for phase 2"
 
     This is the design, and it does not run yet. The [roadmap](roadmap.md) shows what comes when.
 
-Most shells pass text from one command to the next, and you cut it back into pieces. In fresh, `ls` gives you
-a table. A size is a size, so you can ask for it by name:
+Most shells pass text from one command to the next, and you cut it back into pieces. In the table that `ls` gives
+you, a size is a size, so you can ask for it by name:
 
 ```fresh
 ls | filter(f => f.size > 1mb) | map(f => f.name) | sort

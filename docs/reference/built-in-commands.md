@@ -6,39 +6,40 @@ description: Every command built into fresh, with its signature, an example and 
 
 These commands are part of fresh itself. Anything else you type runs as an external program.
 
-fresh is built in [four phases](../roadmap.md). `cd`, `echo` and `exit` work today. The others are planned,
-so this page describes their design.
+fresh is built in [four phases](../roadmap.md). The commands that take a function,
+`filter`, `map`, `sort-by` and `parallel`, are planned. All the others work today.
 
 | Command | What it does | Phase |
 | --- | --- | --- |
 | [`cd`](#cd) | Change the current folder | 1, available |
 | [`echo`](#echo) | Print text | 1, available |
 | [`exit`](#exit) | Leave the shell | 1, available |
-| [`sleep`](#sleep) | Wait | 2, planned |
-| [`ls`](#ls) | List files as a table | 2, planned |
-| [`open`](#open) | Read a file | 2, planned |
+| [`sleep`](#sleep) | Wait | 2, available |
+| [`ls`](#ls) | List files as a table | 2, available |
+| [`open`](#open) | Read a file | 2, available |
 | [`filter`](#filter) | Keep matching items | 2, planned |
 | [`map`](#map) | Transform each item | 2, planned |
-| [`sort`](#sort) | Sort a list | 2, planned |
+| [`sort`](#sort) | Sort a list | 2, available |
+| [`reverse`](#reverse) | Turn a list around | 2, available |
 | [`sort-by`](#sort-by) | Sort a table by a field | 2, planned |
-| [`first`, `last`](#first-and-last) | Keep the first or last items | 2, planned |
+| [`first`, `last`](#first-and-last) | Keep the first or last items | 2, available |
 | [`parallel`](#parallel) | Run a function on many items at once | 3, planned |
-| [`from`](#from) | Turn text into data | 3, planned |
-| [`to`](#to) | Turn data into text | 3, planned |
-| [`detect columns`](#detect-columns) | Turn aligned columns into a table | 3, planned |
-| [`parse`](#parse) | Extract fields from each line | 3, planned |
+| [`from`](#from) | Turn text into data | 3, available |
+| [`to`](#to) | Turn data into text | 3, available |
+| [`detect columns`](#detect-columns) | Turn aligned columns into a table | 3, available |
+| [`parse`](#parse) | Extract fields from each line | 3, available |
 
 **How to read the signatures.** `[dir]` is optional, `<path>` is required, and `...` means any
-number can follow. Commands with parentheses take them directly after the name, without a space: `first(5)`.
+number can follow. Commands with parentheses take them directly after the name, without a space: `map(f => f.name)`.
 `fn` stands for a function, usually an arrow function such as `f => f.name`.
 
 ## Names shared with Unix programs
 
 `echo` is also a program on your system, and so are `ls` and `sort`. The built-in wins, **except when the first
-argument is a flag**. `echo hello` is the built-in, and `echo -n hello` runs the Unix program. The built-in
-`ls` and `sort` will follow the same rule, so `ls -la | grep Cargo` keeps working.
+argument is a flag**. `ls src` is the built-in, and `ls -la src` runs the Unix program. In the same way, `sort -n`,
+`echo -n hello` and `open -a Safari` (on macOS) run the programs you know.
 
-## Phase 1: available
+## Available
 
 ### cd
 
@@ -65,16 +66,9 @@ echo "Files to check:" *.md
 exit 1
 ```
 
-## Phase 2: planned
-
-!!! planned "Planned for phase 2"
-
-    These commands are not available yet. Until then, names like `ls`, `sleep` and `sort` run the
-    programs installed on your system.
-
 ### sleep
 
-`sleep <duration>` waits for the given [duration](types-and-units.md).
+`sleep <duration>` waits for the given [duration](types-and-units.md). A number without a unit is in seconds.
 
 ```fresh
 sleep 500ms
@@ -82,21 +76,94 @@ sleep 500ms
 
 ### ls
 
-`ls [path]` returns a table of files with the fields `name`, `path`, `type` (`"file"` or `"dir"`), `size`
-and `modified`.
+`ls [path...]` returns a table of files with the fields `name`, `path`, `type` (`"file"`, `"dir"` or
+`"broken link"`), `size` and `modified`.
+
+For a single folder, it lists what is inside, without the hidden files. With several paths, each one is a row.
 
 ```fresh
 ls src
+ls *.md
 ```
 
 ### open
 
-`open <path>` reads a file. `.json`, `.csv`, `.yaml` and `.toml` files become structured values. Any other
+`open <path>` reads a file. `.json`, `.csv`, `.yaml`, `.yml` and `.toml` files become structured values. Any other
 file becomes a string.
 
 ```fresh
 open orders.json
 ```
+
+### sort
+
+`sort` sorts a list, from small to large or from A to Z. `null` goes last. Values of different kinds, such as a
+number and a string, can't be sorted together.
+
+```fresh
+git branch | sort
+```
+
+### reverse
+
+`reverse` turns a list around. After `sort`, that means from large to small.
+
+```fresh
+git branch | sort | reverse
+```
+
+### first and last
+
+`first [n]` keeps the first `n` items of a list, and `last [n]` keeps the last `n`. Without a number, they keep one.
+
+```fresh
+ls | first 10
+ls | last 10
+```
+
+`first` stops reading as soon as it has enough, so `yes | first 3` ends.
+
+### from
+
+`from <format>` turns text into a value. The formats are `json`, `csv`, `yaml`, `toml` and `lines`.
+`from lines` returns a list with one string per line. `from json` also reads text with one JSON value per line, and
+returns a list.
+
+```fresh
+curl -s https://api.github.com/repos/rust-lang/rust | from json
+```
+
+### to
+
+`to <format>` turns a value into text. The formats are `json`, `csv` and `yaml`. Sizes become bytes, and durations
+become milliseconds.
+
+```fresh
+ls | to csv
+```
+
+### detect columns
+
+`detect columns` turns text in aligned columns into a table. The header row gives the field names.
+
+```fresh
+ps | detect columns
+```
+
+### parse
+
+`parse "<template>"` extracts named fields from each line. `{name}` marks a field, and the rest of the
+template must match as written. Lines that don't match are left out.
+
+```fresh
+git log "--format=%h: %an" | parse "{hash}: {author}"
+```
+
+## Planned
+
+!!! planned "Planned for phases 2 and 3"
+
+    These commands are not available yet.
 
 ### filter
 
@@ -114,14 +181,6 @@ ls | filter(f => f.size > 1mb)
 ls | map(f => f.name)
 ```
 
-### sort
-
-`sort` sorts a list.
-
-```fresh
-ls | map(f => f.name) | sort
-```
-
 ### sort-by
 
 `sort-by(field)` sorts a table by one of its fields.
@@ -130,21 +189,6 @@ ls | map(f => f.name) | sort
 ls | sort-by(size)
 ```
 
-### first and last
-
-`first(n)` keeps the first `n` items of a list. `last(n)` keeps the last `n`.
-
-```fresh
-ls | sort-by(name) | first(10)
-ls | sort-by(name) | last(10)
-```
-
-## Phase 3: planned
-
-!!! planned "Planned for phase 3"
-
-    These commands are not available yet.
-
 ### parallel
 
 `parallel(fn)` runs a function on every item of a list, several at a time. See
@@ -152,40 +196,6 @@ ls | sort-by(name) | last(10)
 
 ```fresh
 ls *.png | parallel(img => $(convert $img.path "${img.name}.webp"))
-```
-
-### from
-
-`from <format>` turns text into a value. The formats are `json`, `csv`, `yaml`, `toml` and `lines`.
-`from lines` returns a list with one string per line.
-
-```fresh
-curl https://api.example.com/users | from json
-```
-
-### to
-
-`to <format>` turns a value into text. The formats are `json`, `csv` and `yaml`.
-
-```fresh
-ls | to csv
-```
-
-### detect columns
-
-`detect columns` turns text in aligned columns into a table. The header row gives the field names.
-
-```fresh
-ps | detect columns
-```
-
-### parse
-
-`parse "<template>"` extracts named fields from each line. `{name}` marks a field, and the rest of the
-template must match as written.
-
-```fresh
-git log "--format=%h: %an" | parse "{hash}: {author}"
 ```
 
 ## See also

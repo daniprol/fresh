@@ -5,9 +5,10 @@ description: In fresh, pipelines carry typed values such as tables, sizes and li
 
 # Structured data
 
-!!! planned "Planned for phase 2"
+!!! planned "Partly available"
 
-    This page describes the design. The feature is not available yet.
+    `ls`, `open`, `sort`, `reverse`, `first` and `last` work today, and so do tables. `filter`, `map`, `sort-by` and
+    the form with parentheses, `first(10)`, are planned for phase 2. Until then, write `first 10`.
 
 Say you want the names of all files over 1 MB in the current folder, sorted. In fresh you write:
 
@@ -65,17 +66,17 @@ Text only appears at the very end, when fresh prints the result for you to read.
 
 ## `ls` returns a table
 
-Run `ls` and you see a table. In a folder with three files, it would print something like this
+Run `ls` and you see a table. In a folder with three files, it prints something like this
 (the `path` and `modified` columns are left out here to save space):
 
 ```text
-┌─────────────────┬──────┬────────┐
+╭─────────────────┬──────┬────────╮
 │ name            │ type │ size   │
 ├─────────────────┼──────┼────────┤
-│ intro.mp4       │ file │ 48 mb  │
-│ notes.md        │ file │ 3 kb   │
-│ report 2026.pdf │ file │ 2 mb   │
-└─────────────────┴──────┴────────┘
+│ intro.mp4       │ file │ 48mb   │
+│ notes.md        │ file │ 3kb    │
+│ report 2026.pdf │ file │ 2mb    │
+╰─────────────────┴──────┴────────╯
 ```
 
 The borders are only decoration. Underneath, a table is a list of objects, one per row, all with
@@ -84,10 +85,10 @@ the same fields. If you know JSON, you already know the shape. Each file has the
 | Field | What it holds |
 | --- | --- |
 | `name` | The file name |
-| `path` | The path to the file |
-| `type` | `"file"` or `"dir"` |
+| `path` | The path to the file, from the current folder |
+| `type` | `"file"`, `"dir"` or `"broken link"` |
 | `size` | The size, as a [size value](../reference/types-and-units.md) |
-| `modified` | When the file last changed |
+| `modified` | When the file last changed, as text like `2026-12-24 18:30:00` |
 
 ## Ask questions with `filter`
 
@@ -103,12 +104,12 @@ result. JavaScript uses the same notation. In Python it would be `lambda f: f.si
 For the folder above, the result would be a smaller table:
 
 ```text
-┌─────────────────┬──────┬────────┐
+╭─────────────────┬──────┬────────╮
 │ name            │ type │ size   │
 ├─────────────────┼──────┼────────┤
-│ intro.mp4       │ file │ 48 mb  │
-│ report 2026.pdf │ file │ 2 mb   │
-└─────────────────┴──────┴────────┘
+│ intro.mp4       │ file │ 48mb   │
+│ report 2026.pdf │ file │ 2mb    │
+╰─────────────────┴──────┴────────╯
 ```
 
 Combine conditions with `and`, `or` and `not`:
@@ -140,7 +141,7 @@ ls | map(f => f.name) | sort
 ls | sort-by(size)
 ```
 
-`first` and `last` keep part of the result:
+`reverse` turns a list around. `first` and `last` keep part of it:
 
 ```fresh
 ls | sort-by(name) | first(10)
@@ -176,7 +177,7 @@ their output as data, a converter turns the text into values first:
 ps | detect columns | filter(p => p.CMD == "node")
 ```
 
-Converters arrive in phase 3. [Converting text to data](converting-text-to-data.md) shows how they work.
+[Converting text to data](converting-text-to-data.md) shows how they work.
 
 ## Next steps
 
