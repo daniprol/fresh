@@ -117,7 +117,10 @@ fn changes_the_folder() {
     let folder = example_folder();
     // macOS reaches its temporary folder through a link, and `pwd` shows the real path.
     let home = folder.path().canonicalize().unwrap();
-    let output = run_in(&home, "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD OLDPWD");
+    let output = run_in(
+        &home,
+        "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD; printenv OLDPWD",
+    );
     let home = home.display();
     assert_eq!(stdout(&output), format!("{home}/src\n{home}\n{home}\n{home}\n/\n"));
 
