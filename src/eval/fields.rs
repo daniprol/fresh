@@ -37,6 +37,22 @@ pub fn get_field(value: &Value, name: &str) -> Result<Value> {
     }
 }
 
+/// Every name that [`get_field`] accepts for this value.
+pub fn field_names(value: &Value) -> Vec<&str> {
+    match value {
+        Value::Object(fields) => {
+            let mut names: Vec<&str> = fields.keys().map(String::as_str).collect();
+            if let Some(Value::String(_)) = fields.get("path") {
+                names.extend(["stem", "extension"]);
+            }
+            names
+        }
+        Value::List(_) | Value::Range { .. } => vec!["length"],
+        Value::String(_) => vec!["length", "stem", "extension"],
+        _ => Vec::new(),
+    }
+}
+
 /// `value[index]`. A negative index counts from the end: `files[-1]` is the last one.
 pub fn get_item(value: &Value, index: &Value) -> Result<Value> {
     match (value, index) {
@@ -142,6 +158,22 @@ mod tests {
         assert_eq!(get_item(&user(), &text("name")), Ok(text("Ada")));
         assert_eq!(get_field(&text("photos/cat.png"), "stem"), Ok(text("cat")));
         assert_eq!(get_field(&text("photos/cat.png"), "extension"), Ok(text("png")));
+    }
+
+    #[test]
+    fn every_field_name_works() {
+        let file = Value::Object(IndexMap::from([("path".to_string(), text("photos/cat.png"))]));
+        assert_eq!(field_names(&file), ["path", "stem", "extension"]);
+        for value in [
+            file,
+            text("cat.png"),
+            Value::List(vec![]),
+            Value::Range { start: 1, end: 3 },
+        ] {
+            for name in field_names(&value) {
+                assert!(get_field(&value, name).is_ok(), "for {name} of {value}");
+            }
+        }
     }
 
     #[test]

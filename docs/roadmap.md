@@ -11,7 +11,7 @@ fresh is built in four phases. Each one ends with something you can use.
 | 1. Core shell | Run programs and connect them | Available |
 | 2. Values and data | Variables, tables, `filter` and `map` | Available |
 | 3. Scripting | `if`, `for`, `fn`, `try`, redirections, converters | Partly available |
-| 4. Interactive polish | Highlighting, suggestions, completion | Partly available |
+| 4. Interactive polish | Highlighting, suggestions, completion | Available |
 
 Pages about planned features have a clock icon in the sidebar and a note at the top.
 
@@ -66,9 +66,9 @@ try {
 
 ## Phase 4: interactive polish
 
-The prompt helps you while you type:
+[The prompt](guide/interactive-prompt.md) helps you while you type:
 
 - Live syntax highlighting, with known commands in green and unknown ones in red
 - Suggestions from your history
-- Tab completion for files, commands and the fields of an object
+- Tab completion for files, commands, variables and the fields of an object
 - Error messages that point at the exact place in your code

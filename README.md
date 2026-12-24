@@ -28,7 +28,7 @@ The prompt helps while you type:
 
 - **Colors** tell you if a command exists (green) or not (red) before you run it.
 - **Suggestions** from your history appear in gray. Press <kbd>→</kbd> to accept one.
-- <kbd>Tab</kbd> completes commands and files.
+- <kbd>Tab</kbd> completes commands, files, variables and the fields of an object.
 - **Errors** point at the exact spot:
 
   ```text

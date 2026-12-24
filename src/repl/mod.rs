@@ -7,7 +7,8 @@
 //! | `prompt.rs`      | the text before the cursor                       |
 //! | `line_helper.rs` | answers the line editor's questions while typing |
 //! | `highlight.rs`   | which color each piece of the code gets          |
-//! | `complete.rs`    | what the Tab key offers                          |
+//! | `complete.rs`    | what the Tab key offers: commands and files      |
+//! | `names.rs`       | the same for variables and fields                |
 //! | `programs.rs`    | the commands that can run                        |
 //! | `colors.rs`      | the colors, in the terminal's own codes          |
 
@@ -15,6 +16,7 @@ mod colors;
 mod complete;
 mod highlight;
 mod line_helper;
+mod names;
 mod programs;
 mod prompt;
 

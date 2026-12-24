@@ -13,7 +13,7 @@
 //! | `fields.rs`    | `file.size` and `files[0]`, to read or to change |
 
 mod calls;
-mod fields;
+pub mod fields;
 mod operators;
 mod pipeline;
 

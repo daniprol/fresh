@@ -57,7 +57,7 @@ impl Completer for LineHelper {
 
     fn complete(&self, line: &str, cursor: usize, _: &Context<'_>) -> rustyline::Result<(usize, Vec<Pair>)> {
         // What is after the cursor stays as it is.
-        Ok(complete(&line[..cursor], &self.shell.environment))
+        Ok(complete(&line[..cursor], &self.shell))
     }
 }
 
