@@ -42,6 +42,11 @@ pub type BuiltinResult = std::result::Result<Value, ErrorKind>;
 /// The built-ins of each file.
 const GROUPS: &[&[Builtin]] = &[core::BUILTINS];
 
+/// The name of every built-in command.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    GROUPS.iter().copied().flatten().map(|builtin| builtin.name)
+}
+
 /// The built-in that should run this command, or `None` if it is an external program.
 pub fn find(name: &str, arguments: &[String]) -> Option<&'static Builtin> {
     let builtin = GROUPS.iter().copied().flatten().find(|builtin| builtin.name == name)?;

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 /// The names and values. An `OsString` is text from the operating system,
 /// which (unlike a normal `String`) may not be valid UTF-8.
+#[derive(Clone)]
 pub struct Environment {
     pub variables: BTreeMap<OsString, OsString>,
 }

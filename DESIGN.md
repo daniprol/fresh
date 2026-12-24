@@ -51,6 +51,19 @@ Take `ls -la | grep Cargo`:
 - **Ctrl+C** ends the running programs, never the shell. The commands then count as failed (code 130), which stops a
   script. Loops, when they exist, will also have to stop when no program is running.
 
+### Showing errors
+
+- **In a terminal**, an error underlines its place in the code. **Anywhere else**, like a log, it is one line that is easy
+  to search: `deploy.fresh:3:1: command not found: gti`.
+- **At the prompt, a program that fails gets a single line without the code.** It has usually explained itself, and
+  `grep` also "fails" when it finds nothing.
+
+### The prompt
+
+- **Nothing is remembered between key presses.** Colors and completion look at the disk each time, so a program that was
+  just installed is known at once.
+- **The prompt reads code with the shell's own lexer**, so colors never disagree with what will run.
+
 ### Data
 
 - **`Value`** (`src/value.rs`) is every piece of data. A table is a list of objects with the same keys, not a type of its
