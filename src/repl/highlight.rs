@@ -1,8 +1,11 @@
-//! Colors the code while it is typed: commands that exist in green, the ones
-//! that don't in red, quoted text in yellow and comments in gray.
+//! Colors the code while it is typed.
+//!
+//! Commands that exist are green, and mistakes and unknown commands are red.
+//! Keywords are magenta, variables cyan, text and numbers yellow, and comments gray.
 
-use super::colors::{GRAY, GREEN, RED, YELLOW, paint};
+use super::colors::{CYAN, GRAY, GREEN, MAGENTA, RED, YELLOW, paint};
 use super::programs::command_exists;
+use crate::builtins;
 use crate::error::Span;
 use crate::parser::{self, Highlight};
 use crate::shell::Shell;
@@ -27,23 +30,44 @@ pub fn highlight(code: &str, shell: &Shell) -> String {
 /// The pieces that get a color, from left to right.
 fn colored_pieces(code: &str, shell: &Shell) -> Vec<ColoredPiece> {
     let mut pieces = Vec::new();
+    // The variables so far. In `double = n => n * 2; double(4)`, the function
+    // doesn't exist yet, but it will when the call runs.
+    let mut variables_in_code = Vec::new();
+
     for (span, highlight) in parser::highlight(code) {
+        let text = &code[span.start..span.end];
+        let is_call = code[span.end..].starts_with('(');
         let color = match highlight {
-            Highlight::Command if can_run(&code[span.start..span.end], shell) => GREEN,
-            Highlight::Command | Highlight::Mistake => RED,
-            Highlight::Text => YELLOW,
+            Highlight::Command => {
+                let exists = if is_call {
+                    variables_in_code.contains(&text) || function_exists(text, shell)
+                } else {
+                    command_exists(text, &shell.environment)
+                };
+                if exists { GREEN } else { RED }
+            }
+            Highlight::Variable => {
+                variables_in_code.push(text);
+                CYAN
+            }
+            Highlight::Mistake => RED,
+            Highlight::Keyword => MAGENTA,
+            Highlight::Text | Highlight::Number => YELLOW,
             Highlight::Comment => GRAY,
-            _ => continue,
+            Highlight::Argument | Highlight::Field | Highlight::Operator => continue,
         };
         pieces.push((span, color));
     }
     pieces
 }
 
-/// Whether this is a command, or a function of the user.
-fn can_run(name: &str, shell: &Shell) -> bool {
-    let is_function = matches!(shell.variables.get(name), Some(Value::Function(_)));
-    is_function || command_exists(name, &shell.environment)
+/// Whether `name(...)` works: for the functions of the user and the built-in
+/// commands, but not for programs.
+fn function_exists(name: &str, shell: &Shell) -> bool {
+    match shell.variables.get(name) {
+        Some(value) => matches!(value, Value::Function(_)),
+        None => builtins::names().any(|builtin| builtin == name),
+    }
 }
 
 #[cfg(test)]
@@ -66,6 +90,8 @@ mod tests {
                 GREEN => "green",
                 RED => "red",
                 YELLOW => "yellow",
+                MAGENTA => "magenta",
+                CYAN => "cyan",
                 GRAY => "gray",
                 _ => panic!("unexpected color {color:?}"),
             };
@@ -100,6 +126,41 @@ mod tests {
             ]
         );
         assert_eq!(colors("cd http://a#b"), [("cd", "green")]);
+    }
+
+    #[test]
+    fn colors_expressions() {
+        assert_eq!(
+            colors("big = ls | filter(f => f.size > 1mb and true)")[..1],
+            [("big", "cyan")]
+        );
+        assert_eq!(
+            colors("ls | filter(f => f.size > 1mb and true)"),
+            [
+                ("ls", "green"),
+                ("filter", "green"),
+                ("f", "cyan"),
+                ("f", "cyan"),
+                ("1mb", "yellow"),
+                ("true", "magenta"),
+            ]
+        );
+    }
+
+    #[test]
+    fn colors_calls() {
+        assert_eq!(colors("first(3)")[0], ("first", "green"));
+        assert_eq!(colors("gti(3)")[0], ("gti", "red"));
+        assert_eq!(
+            colors("double = n => n; double(4)"),
+            [
+                ("double", "cyan"),
+                ("n", "cyan"),
+                ("n", "cyan"),
+                ("double", "green"),
+                ("4", "yellow")
+            ]
+        );
     }
 
     #[test]
