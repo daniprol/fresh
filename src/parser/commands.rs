@@ -4,7 +4,7 @@ use super::{Highlight, Parser, TypedWord, unexpected};
 use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Stage, Word, WordPart};
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{Token, TokenKind, is_name_start, name_length};
-use crate::value::Value;
+use crate::value::{Value, parse_number};
 
 impl Parser<'_> {
     /// `stage | stage | ...`
@@ -35,11 +35,13 @@ impl Parser<'_> {
     }
 
     /// One stage: a command like `grep error`, a call like `first(3)`, or a value
-    /// like `$files` or `(1 + 2)`.
+    /// like `$files` or `1..10`.
     fn parse_stage(&mut self) -> Result<Stage> {
         let code = self.lexer.upcoming_code()?;
-        let stage = if starts_with_call(code) || code.starts_with('(') {
+        let stage = if starts_with_call(code) {
             Stage::Expression(self.parse_call_stage()?)
+        } else if starts_with_value(code) {
+            Stage::Expression(self.parse_expression()?)
         } else {
             let command = self.parse_command()?;
             match value_alone(&command) {
@@ -58,7 +60,7 @@ impl Parser<'_> {
         Err(unexpected(&next, "`|` or the end of the statement"))
     }
 
-    /// `filter(f => f.size > 1mb)`, `server.kill()` or `(1 + 2)`
+    /// `filter(f => f.size > 1mb)` or `server.kill()`
     fn parse_call_stage(&mut self) -> Result<Expression> {
         let code = self.lexer.upcoming_code()?;
         let name = &code[..command_name_length(code)];
@@ -191,6 +193,19 @@ impl Parser<'_> {
     }
 }
 
+/// Whether `code` starts with a value that can't be the name of a program: a
+/// number like `1..10`, a list like `[1, 2]`, or anything in `(...)`.
+fn starts_with_value(code: &str) -> bool {
+    // `[ -f file ]` is a Unix program, so a list has no space after its `[`.
+    let is_list = code.strip_prefix('[').is_some_and(|rest| !rest.starts_with(' '));
+    let word_end = code
+        .find(|character: char| character.is_whitespace() || "|;)".contains(character))
+        .unwrap_or(code.len());
+    let number = code[..word_end].split("..").next().unwrap_or_default();
+    // `7z` is a program: `z` isn't a unit.
+    code.starts_with('(') || is_list || parse_number(number).is_some()
+}
+
 fn ends_stage(token: &Token) -> bool {
     token.is("|") || super::ends_statement(token)
 }
@@ -297,7 +312,10 @@ mod tests {
             "first(3)",
             "sort-by(size)",
             "server.kill()",
-            "(1 + 2)",
+            "(1 + 2) * 3",
+            "1..10",
+            "5 + 5",
+            "[1, 2]",
             "$files",
             "${a.b}",
         ] {
@@ -305,6 +323,8 @@ mod tests {
         }
         for source in [
             "first 3",
+            "7z x a.7z",
+            "[ -f a ]",
             "sort-by size",
             "./first",
             "$editor file",

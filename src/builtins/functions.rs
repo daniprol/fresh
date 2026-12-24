@@ -8,6 +8,7 @@ use super::lists::{check_can_sort, sort_order};
 use super::{Builtin, BuiltinCall, BuiltinResult};
 use crate::error::ErrorKind;
 use crate::eval::call_function;
+use crate::shell::STACK_SIZE;
 use crate::value::{Function, Value};
 
 pub const BUILTINS: &[Builtin] = &[
@@ -72,6 +73,8 @@ fn parallel(call: BuiltinCall) -> BuiltinResult {
     let function = function_argument("parallel", &call.arguments, "f => f.size")?;
     let items = read_list("parallel", call.input)?;
     let shell = &*call.shell;
+    // Creates the threads. After the first time it fails, because they exist already.
+    let _ = rayon::ThreadPoolBuilder::new().stack_size(STACK_SIZE).build_global();
     // `into_par_iter` (from the `rayon` crate) spreads the items over threads.
     // Collecting into a `Result` gives the list, or an error if any call failed.
     let results: Result<Vec<Value>, ErrorKind> = items

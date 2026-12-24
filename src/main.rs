@@ -40,7 +40,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::shell::Shell;
+use crate::shell::{STACK_SIZE, Shell};
 
 /// An ergonomic, user-friendly shell.
 ///
@@ -60,7 +60,13 @@ struct CommandLine {
 
 fn main() {
     let command_line = CommandLine::parse();
-    std::process::exit(run(command_line));
+    // Only a new thread can choose its stack size, so the whole shell runs in one.
+    let shell = std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(|| run(command_line));
+    // `join` fails if the thread crashed, which has already printed a message.
+    let exit_code = shell.map(|thread| thread.join().unwrap_or(1));
+    std::process::exit(exit_code.expect("the system can start a thread"));
 }
 
 /// Does what the command line asks and returns the exit code.

@@ -7,6 +7,11 @@ use std::sync::Arc;
 use crate::env::Environment;
 use crate::value::Value;
 
+/// How much memory function calls inside each other can use. A thread only takes
+/// what it needs of it. The usual 1 to 8 MB would be too little for the depth
+/// that `DEEPEST_CALL` in `src/eval/calls.rs` allows.
+pub const STACK_SIZE: usize = 256 * 1024 * 1024;
+
 /// The state of a running shell. Every part of the evaluator works on it.
 ///
 /// A clone is an independent copy: `parallel` gives one to each function it
