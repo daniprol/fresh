@@ -4,14 +4,13 @@
 //! rest of the line, at the prompt). So `cd build; rm -r *` never deletes the
 //! wrong files because the `cd` failed.
 
-use std::io::Write;
-
 use crate::ast::{Command, Pipeline, Program, Statement};
 use crate::builtins::{self, BuiltinCall};
 use crate::env::Environment;
 use crate::error::{ErrorKind, Result};
 use crate::exec::{self, Output, RunningProgram};
 use crate::expand::expand_word;
+use crate::table;
 use crate::value::{PipelineData, Value};
 
 /// Runs every statement in order, up to the first one that fails.
@@ -60,8 +59,7 @@ fn start_stages(stages: &[Command], running: &mut Vec<RunningProgram>, environme
             };
             let value = (builtin.run)(call).map_err(|kind| kind.at(command.span))?;
             if is_last {
-                // Not `print!`, which would crash the shell if the output is closed.
-                write!(std::io::stdout(), "{}", value.to_lines())
+                table::print(&value)
                     .map_err(|error| ErrorKind::Builtin(format!("{name}: {error}")).at(command.span))?;
             } else {
                 data = Some(PipelineData::Value(value));

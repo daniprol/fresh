@@ -1,13 +1,15 @@
-//! The basics: `cd`, `echo` and `exit`.
+//! The basics: `cd`, `echo`, `exit` and `sleep`.
 //!
 //! `cd` and `exit` must be built in: a separate program could only change its
 //! own folder, or end itself.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-use super::{Builtin, BuiltinCall, BuiltinResult};
+use super::{Builtin, BuiltinCall, BuiltinResult, texts};
 use crate::error::ErrorKind;
-use crate::value::Value;
+use crate::exec;
+use crate::value::{Value, parse_number};
 
 pub const BUILTINS: &[Builtin] = &[
     Builtin {
@@ -24,6 +26,11 @@ pub const BUILTINS: &[Builtin] = &[
         name: "exit",
         run: exit,
         has_unix_twin: false,
+    },
+    Builtin {
+        name: "sleep",
+        run: sleep,
+        has_unix_twin: true,
     },
 ];
 
@@ -76,7 +83,55 @@ fn exit(call: BuiltinCall) -> BuiltinResult {
     std::process::exit(code.into());
 }
 
-/// Each argument as text.
-fn texts(arguments: &[Value]) -> Vec<String> {
-    arguments.iter().map(Value::to_string).collect()
+/// `sleep <duration>`: waits, for example `sleep 500ms`. Without a unit, the number is in seconds.
+fn sleep(call: BuiltinCall) -> BuiltinResult {
+    let duration = match call.arguments.as_slice() {
+        [argument] => sleep_duration(argument),
+        _ => None,
+    };
+    let duration =
+        duration.ok_or_else(|| ErrorKind::Builtin("sleep: expected how long to wait, like `sleep 2s`".to_string()))?;
+
+    // Waits in short steps, to notice Ctrl+C in between.
+    let start = Instant::now();
+    while let Some(remaining) = duration.checked_sub(start.elapsed()) {
+        if exec::was_interrupted() {
+            return Err(ErrorKind::CommandFailed {
+                name: "sleep".to_string(),
+                exit_code: exec::INTERRUPTED_EXIT_CODE,
+            });
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
+    Ok(Value::Null)
+}
+
+/// `None` if the argument is not a length of time.
+fn sleep_duration(argument: &Value) -> Option<Duration> {
+    let amount = match argument {
+        // `sleep 2s` gives a text, and `sleep(2s)` a duration.
+        Value::String(text) => parse_number(text)?,
+        other => other.clone(),
+    };
+    match amount {
+        Value::Duration(milliseconds) => Some(Duration::from_millis(milliseconds)),
+        Value::Int(seconds) => u64::try_from(seconds).ok().map(Duration::from_secs),
+        Value::Float(seconds) => Duration::try_from_secs_f64(seconds).ok(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_how_long_to_sleep() {
+        let milliseconds = |argument| sleep_duration(&argument).map(|duration| duration.as_millis());
+        assert_eq!(milliseconds(Value::String("1.5s".to_string())), Some(1500));
+        assert_eq!(milliseconds(Value::String("2".to_string())), Some(2000));
+        assert_eq!(milliseconds(Value::Duration(250)), Some(250));
+        assert_eq!(milliseconds(Value::Int(-1)), None);
+        assert_eq!(milliseconds(Value::Size(1)), None);
+    }
 }

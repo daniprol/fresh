@@ -14,6 +14,7 @@
 //! | `builtins/`  | the commands inside the shell, like `cd`                  |
 //! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |
 //! | `value.rs`   | the data that goes through pipelines                      |
+//! | `table.rs`   | shows that data to people                                 |
 //! | `env.rs`     | environment variables                                     |
 //! | `error.rs`   | everything that can go wrong                              |
 
@@ -27,6 +28,7 @@ mod expand;
 mod lexer;
 mod parser;
 mod repl;
+mod table;
 mod value;
 
 use std::io::{IsTerminal, Read};

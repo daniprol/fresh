@@ -2,8 +2,8 @@
 
 An ergonomic, user-friendly shell written in Rust. Commands work the way you know from bash, without its traps.
 
-> **Early days.** The core shell works: you can move around, run programs and connect them with pipes. Variables,
-> structured data (`ls | filter(f => f.size > 1mb)`), `if`/`for`/`fn` and redirections (`>`) come next.
+> **Early days.** You can move around, run programs, connect them with pipes and work with structured data. Variables,
+> functions (`ls | filter(f => f.size > 1mb)`), `if`/`for`/`fn` and redirections (`>`) come next.
 
 ## Quickstart
 
@@ -31,6 +31,33 @@ It also runs code and scripts:
 fresh -c "git status"
 fresh deploy.fresh
 ```
+
+## Structured data
+
+`ls` and `open` give data, not text. It shows as a table:
+
+```text
+~/fresh ❯ ls src/builtins | first 3
+╭────────────┬─────────────────────────┬──────┬───────┬─────────────────────╮
+│ name       │ path                    │ type │ size  │ modified            │
+├────────────┼─────────────────────────┼──────┼───────┼─────────────────────┤
+│ core.rs    │ src/builtins/core.rs    │ file │ 5.1kb │ 2026-12-24 18:30:00 │
+│ files.rs   │ src/builtins/files.rs   │ file │ 4.8kb │ 2026-12-24 18:30:00 │
+│ formats.rs │ src/builtins/formats.rs │ file │  12kb │ 2026-12-24 18:30:00 │
+╰────────────┴─────────────────────────┴──────┴───────┴─────────────────────╯
+```
+
+The output of any program can become data too:
+
+```bash
+open Cargo.toml                                    # also JSON, YAML and CSV
+docker ps | detect columns                         # text in columns
+curl -s https://api.github.com/zen | from lines    # or json, csv, yaml, toml
+cat /etc/passwd | parse "{user}:{_}:{uid}:{rest}"  # a template for each line
+ps aux | detect columns | last 5 | to json         # or csv, yaml
+```
+
+With a flag, `ls -la` and `sort -n` are the Unix programs you know.
 
 ## What is different from bash
 

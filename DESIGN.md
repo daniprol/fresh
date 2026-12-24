@@ -42,8 +42,8 @@ Take `ls -la | grep Cargo`:
 - **Any stage can fail a pipeline.** The one exception is a program that was cut short because the next one stopped
   reading, like `yes` in `yes | head -1`.
 - **Built-ins win over programs with the same name, except when the first argument is a flag.** `echo hi` is built in
-  and `echo -n hi` is the Unix program. The structured `ls` and `sort` will follow the same rule (`has_unix_twin` in
-  `src/builtins/mod.rs`), so `ls -la | grep Cargo` keeps working.
+  and `echo -n hi` is the Unix program. `ls -la`, `sort -n`, `sleep --help` and the `open -a` of macOS follow the same
+  rule (`has_unix_twin` in `src/builtins/mod.rs`).
 - **Wildcards** skip hidden files. A pattern that matches nothing is passed on as typed, because URLs contain `?`.
 - **Environment variables** live in the shell's own `Environment`, which every program receives. Changing the variables
   of the process itself is unsafe in Rust while other threads run, and a copy also makes `with { ... }` simple: change
@@ -55,15 +55,30 @@ Take `ls -la | grep Cargo`:
 
 - **`Value`** (`src/value.rs`) is every piece of data. A table is a list of objects with the same keys, not a type of its
   own. The language will add ranges, functions and process handles as new variants.
-- **As text**, a size or a duration is written with its unit (`1.5kb`, where 1kb is 1024 bytes). A list prints one item
-  per line.
+- **As text**, a size or a duration is written with its unit (`1.5kb`, where 1kb is 1024 bytes). In JSON, CSV and YAML
+  it is a plain number, in bytes or milliseconds, because that is what other programs can read.
+- **Tables are for people** (`src/table.rs`). Lists of objects, and single objects, are printed as a table: with borders
+  in a terminal, and only aligned text in a file. Any other list prints one item per line.
+- **`ls`** gives `name`, `path`, `type` (`file`, `dir` or `broken link`), `size` and `modified`. The `path` works from
+  the current folder, like the paths that wildcards give. `modified` is text like `2026-12-24 18:30:00`, in local time,
+  because sorting and comparing it as text already gives the right order.
+- **Text has no types, so we guess** in `from csv`, `detect columns` and `parse`: `31` is a number, an empty cell is
+  `null`, and what would lose something as a number stays text (`08001`, `+34600`).
+- **`detect columns`** uses the positions of the names in the first line. `CONTAINER ID` is one column because nothing
+  below it starts under `ID`. A row pushed out of place by a long value is split at its spaces instead.
+- **`parse`** leaves out the lines that don't match its template, as logs mix several kinds of lines. Each field takes as
+  little text as possible, and there is no way to write a literal `{`.
+- **`sort`** goes from small to large, with `null` last, and `reverse` turns any list around. Values of different kinds
+  can't be compared, which is an error.
 
 ### Data in pipelines
 
 - Between two **programs**, the operating system connects the pipe. The shell never touches the data.
 - Between two **built-ins**, a `Value` is passed in memory.
-- From a **built-in to a program**, the value is written as text, one line per item.
-- From a **program to a built-in**, the built-in receives the running stream and decides how to read it.
+- From a **built-in to a program**, the value is written as text, one line per item. Objects are written as JSON, so
+  `ls | jq .name` works.
+- From a **program to a built-in**, the built-in receives the running stream and decides how to read it. List commands
+  like `sort` and `first` see a list of lines (`src/builtins/input.rs`), and the converters see one text.
 
 ### Built-in commands
 

@@ -6,6 +6,8 @@ use std::process::ChildStdout;
 
 use indexmap::IndexMap;
 
+use crate::builtins::formats::to_json;
+
 /// Any piece of data in fresh.
 ///
 /// An `enum` is exactly one of its variants, each with its own data. In
@@ -41,12 +43,21 @@ const SIZE_UNITS: &[(&str, u64)] = &[("gb", 1024 * 1024 * 1024), ("mb", 1024 * 1
 const DURATION_UNITS: &[(&str, u64)] = &[("h", 60 * 60 * 1000), ("m", 60 * 1000), ("s", 1000), ("ms", 1)];
 
 impl Value {
-    /// The text that a command prints, or that an external program reads: each
-    /// item of a list on its own line, and nothing at all for `Null`.
+    /// The text that an external program reads: each item of a list on its own
+    /// line, and nothing at all for `Null`.
+    ///
+    /// Objects are written as JSON, because many programs understand it: `ls | jq .name`.
     pub fn to_lines(&self) -> String {
         match self {
             Value::Null => String::new(),
-            Value::List(items) => items.iter().map(|item| format!("{item}\n")).collect(),
+            Value::List(items) => items.iter().map(Value::to_line).collect(),
+            other => other.to_line(),
+        }
+    }
+
+    fn to_line(&self) -> String {
+        match self {
+            Value::Object(_) => format!("{}\n", to_json(self)),
             other => format!("{other}\n"),
         }
     }
@@ -220,5 +231,14 @@ mod tests {
         assert_eq!(list.to_string(), r#"["one", 2, null]"#);
         assert_eq!(list.to_lines(), "one\n2\nnull\n");
         assert_eq!(Value::Null.to_lines(), "");
+    }
+
+    #[test]
+    fn writes_objects_for_programs_as_json() {
+        let file = Value::Object(IndexMap::from([("size".to_string(), Value::Size(1536))]));
+        assert_eq!(
+            Value::List(vec![file.clone(), file]).to_lines(),
+            "{\"size\":1536}\n{\"size\":1536}\n"
+        );
     }
 }

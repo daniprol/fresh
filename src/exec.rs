@@ -14,6 +14,9 @@ const SIGNAL_EXIT_CODE: i32 = 128;
 /// SIGPIPE: the program was writing to a pipe that nobody reads any more.
 const CLOSED_PIPE_EXIT_CODE: i32 = SIGNAL_EXIT_CODE + 13;
 
+/// Ended by SIGINT, the signal of Ctrl+C.
+pub const INTERRUPTED_EXIT_CODE: i32 = SIGNAL_EXIT_CODE + 2;
+
 /// Whether Ctrl+C was pressed. It is a global variable because the handler runs
 /// in another thread, and an "atomic" is one that threads can share safely.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);

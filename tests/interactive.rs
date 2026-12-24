@@ -74,6 +74,17 @@ fn ctrl_c_ends_the_program_but_not_the_shell() {
 }
 
 #[test]
+fn ctrl_c_ends_a_built_in_command() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    type_and_expect(&mut shell, "echo ready | rev; sleep 1h", "ydaer");
+    shell.send_control('c').unwrap();
+    wait_for_prompt(&mut shell);
+    // The next command starts afresh.
+    type_and_expect(&mut shell, "sleep 1ms; echo alive | rev", "evila");
+}
+
+#[test]
 fn unfinished_code_continues_on_the_next_line() {
     let home = TempDir::new().unwrap();
     let mut shell = start_shell(&home);
