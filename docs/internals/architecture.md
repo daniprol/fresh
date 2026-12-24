@@ -103,6 +103,7 @@ a line of code passes through them:
 | `shell.rs` | What the shell remembers, such as variables |
 | `env.rs` | Environment variables |
 | `error.rs` | Everything that can go wrong |
+| `report.rs` | Shows an error and its place in the code |
 
 [`DESIGN.md`](https://github.com/daniprol/fresh/blob/main/DESIGN.md) records the detailed rules for people who
 change the code.
