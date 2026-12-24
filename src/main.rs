@@ -14,6 +14,7 @@
 //! | `builtins/`  | the commands inside the shell, like `cd`                  |
 //! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |
 //! | `value.rs`   | the data that goes through pipelines                      |
+//! | `shell.rs`   | what the shell remembers, like variables                  |
 //! | `env.rs`     | environment variables                                     |
 //! | `error.rs`   | everything that can go wrong                              |
 
@@ -27,6 +28,7 @@ mod expand;
 mod lexer;
 mod parser;
 mod repl;
+mod shell;
 mod value;
 
 use std::io::{IsTerminal, Read};
@@ -34,8 +36,8 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::env::Environment;
 use crate::error::line_and_column;
+use crate::shell::Shell;
 
 /// An ergonomic, user-friendly shell.
 ///
@@ -60,16 +62,16 @@ fn main() {
 
 /// Does what the command line asks and returns the exit code.
 fn run(command_line: CommandLine) -> i32 {
-    let mut environment = Environment::from_current_process();
+    let mut shell = Shell::new();
     exec::survive_ctrl_c();
 
     if let Some(code) = command_line.code {
-        return run_source("-c", &code, &mut environment);
+        return run_source("-c", &code, &mut shell);
     }
     if let Some(path) = command_line.script {
         let name = path.display().to_string();
         return match std::fs::read_to_string(&path) {
-            Ok(source) => run_source(&name, &source, &mut environment),
+            Ok(source) => run_source(&name, &source, &mut shell),
             Err(error) => {
                 eprintln!("fresh: can't read {name}: {error}");
                 127
@@ -83,10 +85,10 @@ fn run(command_line: CommandLine) -> i32 {
             eprintln!("fresh: can't read the code: {error}");
             return 1;
         }
-        return run_source("stdin", &source, &mut environment);
+        return run_source("stdin", &source, &mut shell);
     }
 
-    match repl::run(&mut environment) {
+    match repl::run(&mut shell) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("fresh: {error}");
@@ -97,8 +99,8 @@ fn run(command_line: CommandLine) -> i32 {
 
 /// Runs a script and returns its exit code. An error is shown with its place:
 /// `deploy.fresh:3:1: command not found: gti`.
-fn run_source(name: &str, source: &str, environment: &mut Environment) -> i32 {
-    let result = parser::parse(source).and_then(|program| eval::run_program(&program, environment));
+fn run_source(name: &str, source: &str, shell: &mut Shell) -> i32 {
+    let result = parser::parse(source).and_then(|program| eval::run_program(&program, shell));
     match result {
         Ok(()) => 0,
         Err(error) => {

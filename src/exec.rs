@@ -2,9 +2,10 @@
 //! them, and surviving Ctrl+C.
 
 use std::io::{ErrorKind as IoErrorKind, Write};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::ast::Command;
 use crate::env::Environment;
 use crate::error::{ErrorKind, Result, Span};
 use crate::value::PipelineData;
@@ -39,21 +40,21 @@ pub enum Output {
 /// Starts a program without waiting for it to finish.
 ///
 /// `input` is what the previous stage gives it, or `None` for the first stage,
-/// which reads from the terminal.
+/// which reads from the terminal. `command` is its place in the code, for errors.
 pub fn start_program(
     name: &str,
     arguments: &[String],
     input: Option<PipelineData>,
     output: Output,
     environment: &Environment,
-    span: Span,
+    command: &Command,
 ) -> Result<RunningProgram> {
-    let mut command = Command::new(name);
-    command.args(arguments);
-    command.env_clear().envs(&environment.variables);
+    let mut process = std::process::Command::new(name);
+    process.args(arguments);
+    process.env_clear().envs(&environment.variables);
     let feeds_next_stage = matches!(output, Output::NextStage);
     if feeds_next_stage {
-        command.stdout(Stdio::piped());
+        process.stdout(Stdio::piped());
     }
 
     let mut text_input = None;
@@ -62,15 +63,17 @@ pub fn start_program(
         // The operating system connects both programs directly: the data never
         // passes through the shell.
         Some(PipelineData::ByteStream(stream)) => {
-            command.stdin(stream);
+            process.stdin(stream);
         }
         Some(PipelineData::Value(value)) => {
-            command.stdin(Stdio::piped());
+            process.stdin(Stdio::piped());
             text_input = Some(value.to_lines());
         }
     }
 
-    let mut process = command.spawn().map_err(|error| start_error(name, &error).at(span))?;
+    let mut process = process
+        .spawn()
+        .map_err(|error| start_error(name, &error).at(command.name.span))?;
 
     if let (Some(text), Some(mut stdin)) = (text_input, process.stdin.take()) {
         // A pipe holds little data, so writing blocks until the program reads.
@@ -83,7 +86,7 @@ pub fn start_program(
 
     Ok(RunningProgram {
         name: name.to_string(),
-        span,
+        span: command.span,
         process,
         feeds_next_stage,
     })

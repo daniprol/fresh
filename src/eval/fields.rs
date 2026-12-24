@@ -1,0 +1,162 @@
+//! Goes inside values: `file.size`, `files[0]` and `users[0].name = "Ada"`.
+
+use std::path::Path;
+
+use indexmap::IndexMap;
+
+use crate::error::ErrorKind;
+use crate::value::Value;
+
+type Result<T> = std::result::Result<T, ErrorKind>;
+
+/// `value.name`
+///
+/// Besides the fields of an object, there is `length` for lists and text, and
+/// `stem` and `extension` for file names: those of `photos/cat.png` are `cat`
+/// and `png`. The files that `ls` gives have them too.
+pub fn get_field(value: &Value, name: &str) -> Result<Value> {
+    if let Value::Object(fields) = value
+        && let Some(field) = fields.get(name)
+    {
+        return Ok(field.clone());
+    }
+    match (value, name) {
+        (Value::List(items), "length") => Ok(whole_number(items.len())),
+        (Value::Range { start, end }, "length") => Ok(Value::Int((end - start + 1).max(0))),
+        (Value::String(text), "length") => Ok(whole_number(text.chars().count())),
+        (Value::String(path), "stem" | "extension") => Ok(part_of_file_name(path, name)),
+        (Value::Object(fields), "stem" | "extension") => match fields.get("path") {
+            Some(Value::String(path)) => Ok(part_of_file_name(path, name)),
+            _ => Err(missing_field(fields, name)),
+        },
+        (Value::Object(fields), _) => Err(missing_field(fields, name)),
+        (Value::String(_), _) => Err(ErrorKind::Value(format!(
+            "text has no field `{name}`. To write more text right after a variable, use braces: `${{variable}}.{name}`"
+        ))),
+        (other, _) => Err(ErrorKind::Value(format!("{} has no field `{name}`", other.type_name()))),
+    }
+}
+
+/// `value[index]`. A negative index counts from the end: `files[-1]` is the last one.
+pub fn get_item(value: &Value, index: &Value) -> Result<Value> {
+    match (value, index) {
+        (Value::List(items), Value::Int(index)) => {
+            let position = position_in_list(*index, items.len())?;
+            Ok(items[position].clone())
+        }
+        (Value::Object(_), Value::String(name)) => get_field(value, name),
+        _ => Err(wrong_index(value, index)),
+    }
+}
+
+/// Replaces what is at `keys` inside `place`: for `users[0].name`, the keys are
+/// `0` and `"name"`. The last key of an object may be new. Every other must exist.
+pub fn set_inside(place: &mut Value, keys: &[Value], new_value: Value) -> Result<()> {
+    let [key, inner_keys @ ..] = keys else {
+        *place = new_value;
+        return Ok(());
+    };
+    let inner_place = match (place, key) {
+        (Value::List(items), Value::Int(index)) => {
+            let position = position_in_list(*index, items.len())?;
+            &mut items[position]
+        }
+        (Value::Object(fields), Value::String(name)) => {
+            if !fields.contains_key(name) && !inner_keys.is_empty() {
+                return Err(missing_field(fields, name));
+            }
+            fields.entry(name.clone()).or_insert(Value::Null)
+        }
+        (place, key) => return Err(wrong_index(place, key)),
+    };
+    set_inside(inner_place, inner_keys, new_value)
+}
+
+fn position_in_list(index: i64, length: usize) -> Result<usize> {
+    let position = if index < 0 { index + length as i64 } else { index };
+    if (0..length as i64).contains(&position) {
+        return Ok(position as usize);
+    }
+    let message = match length {
+        0 => format!("there is no item {index}: the list is empty"),
+        _ => format!("there is no item {index}: the list has {length}, and the first one is 0"),
+    };
+    Err(ErrorKind::Value(message))
+}
+
+/// The `stem` or the `extension` of a file name.
+fn part_of_file_name(path: &str, part: &str) -> Value {
+    let path = Path::new(path);
+    let text = if part == "stem" { path.file_stem() } else { path.extension() };
+    Value::String(text.unwrap_or_default().to_string_lossy().into_owned())
+}
+
+fn whole_number(count: usize) -> Value {
+    Value::Int(count as i64)
+}
+
+fn missing_field(fields: &IndexMap<String, Value>, name: &str) -> ErrorKind {
+    let names: Vec<&str> = fields.keys().map(String::as_str).collect();
+    let message = match names.as_slice() {
+        [] => format!("there is no field `{name}`: the object is empty"),
+        _ => format!("there is no field `{name}`. The fields are: {}", names.join(", ")),
+    };
+    ErrorKind::Value(message)
+}
+
+fn wrong_index(value: &Value, index: &Value) -> ErrorKind {
+    let message = match value {
+        Value::List(_) => format!("an item of a list has a number, not {}: `list[0]`", index.type_name()),
+        Value::Object(_) => format!("a field of an object has a name, not {}: `object[\"name\"]`", index.type_name()),
+        other => format!("{} has no items", other.type_name()),
+    };
+    ErrorKind::Value(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(text: &str) -> Value {
+        Value::String(text.to_string())
+    }
+
+    fn user() -> Value {
+        Value::Object(IndexMap::from([("name".to_string(), text("Ada"))]))
+    }
+
+    #[test]
+    fn reads_fields_and_items() {
+        let users = Value::List(vec![user(), Value::Null]);
+        assert_eq!(get_item(&users, &Value::Int(0)), Ok(user()));
+        assert_eq!(get_item(&users, &Value::Int(-1)), Ok(Value::Null));
+        assert_eq!(get_field(&users, "length"), Ok(Value::Int(2)));
+        assert_eq!(get_field(&user(), "name"), Ok(text("Ada")));
+        assert_eq!(get_item(&user(), &text("name")), Ok(text("Ada")));
+        assert_eq!(get_field(&text("photos/cat.png"), "stem"), Ok(text("cat")));
+        assert_eq!(get_field(&text("photos/cat.png"), "extension"), Ok(text("png")));
+    }
+
+    #[test]
+    fn explains_what_is_missing() {
+        let message = |result: Result<Value>| result.unwrap_err().to_string();
+        assert_eq!(
+            message(get_field(&user(), "nam")),
+            "there is no field `nam`. The fields are: name"
+        );
+        assert_eq!(
+            message(get_item(&Value::List(vec![Value::Null]), &Value::Int(1))),
+            "there is no item 1: the list has 1, and the first one is 0"
+        );
+        assert_eq!(message(get_field(&Value::Int(1), "size")), "a number has no field `size`");
+    }
+
+    #[test]
+    fn changes_the_inside_of_a_value() {
+        let mut users = Value::List(vec![user()]);
+        set_inside(&mut users, &[Value::Int(0), text("age")], Value::Int(36)).unwrap();
+        assert_eq!(users.to_string(), r#"[{name: "Ada", age: 36}]"#);
+        assert!(set_inside(&mut users, &[Value::Int(0), text("pet"), text("name")], Value::Null).is_err());
+        assert!(set_inside(&mut users, &[Value::Int(5)], Value::Null).is_err());
+    }
+}

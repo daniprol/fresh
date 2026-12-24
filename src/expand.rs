@@ -1,5 +1,6 @@
 //! Turns the words of a command into the arguments it receives.
 //!
+//! `$name` becomes its value, always as one argument, even if it contains spaces.
 //! `~` becomes the home folder, and a word with wildcards becomes the matching
 //! files: `*.log`, `file?.txt`, `[a-c].md` or `src/**/*.rs`. Only unquoted text
 //! is expanded, so `"*.log"` stays as it is.
@@ -8,6 +9,10 @@ use glob::{MatchOptions, Pattern};
 
 use crate::ast::{Word, WordPart};
 use crate::env::Environment;
+use crate::error::{ErrorKind, Result};
+use crate::eval::evaluate;
+use crate::shell::Shell;
+use crate::value::Value;
 
 /// How wildcards match: like in other shells, `*` skips hidden files and stays in its folder.
 const MATCH_OPTIONS: MatchOptions = MatchOptions {
@@ -20,7 +25,13 @@ const MATCH_OPTIONS: MatchOptions = MatchOptions {
 ///
 /// A word that matches no file is passed on as typed, because `?` and `[` also
 /// appear in text that isn't about files, like `http://localhost/?page=1`.
-pub fn expand_word(word: &Word, environment: &Environment) -> Vec<String> {
+pub fn expand_word(word: &Word, shell: &mut Shell) -> Result<Vec<Value>> {
+    // A variable alone keeps its type: `first $count` receives a number.
+    if let [WordPart::Expression(expression)] = word.parts.as_slice() {
+        let value = evaluate(expression, shell)?;
+        return Ok(vec![file_path(&value).map_or(value, Value::String)]);
+    }
+
     // The word is built twice: as plain text, and as a pattern where the
     // wildcards that came from quotes are escaped.
     let mut text = String::new();
@@ -33,10 +44,15 @@ pub fn expand_word(word: &Word, environment: &Environment) -> Vec<String> {
                 text.push_str(quoted);
                 pattern.push_str(&Pattern::escape(quoted));
             }
+            WordPart::Expression(expression) => {
+                let value = text_in_command(&evaluate(expression, shell)?);
+                text.push_str(&value);
+                pattern.push_str(&Pattern::escape(&value));
+            }
             WordPart::Bare(bare) => {
                 let mut bare = bare.as_str();
                 if index == 0
-                    && let Some((home, after_tilde)) = split_home_folder(bare, environment)
+                    && let Some((home, after_tilde)) = split_home_folder(bare, &shell.environment)
                 {
                     text.push_str(&home);
                     pattern.push_str(&Pattern::escape(&home));
@@ -52,10 +68,44 @@ pub fn expand_word(word: &Word, environment: &Environment) -> Vec<String> {
     if has_wildcards {
         let files = matching_files(&pattern);
         if !files.is_empty() {
-            return files;
+            return Ok(files.into_iter().map(Value::String).collect());
         }
     }
-    vec![text]
+    Ok(vec![Value::String(text)])
+}
+
+/// A value as part of a command, or inside `"${...}"`. A file from `ls` becomes
+/// its path, so `rm $file` and `"${file}.bak"` work.
+pub fn text_in_command(value: &Value) -> String {
+    file_path(value).unwrap_or_else(|| value.to_string())
+}
+
+/// The path of a file from `ls`, which is an object with a field `path`.
+fn file_path(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(fields) => match fields.get("path") {
+            Some(Value::String(path)) => Some(path.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The arguments for an external program, which only understands text. A list
+/// becomes one argument per item: `git add $files`.
+pub fn to_program_arguments(values: &[Value]) -> std::result::Result<Vec<String>, ErrorKind> {
+    let mut arguments = Vec::new();
+    for value in values {
+        match value {
+            Value::List(items) => arguments.extend(to_program_arguments(items)?),
+            // Passing the text "null" would be a bad surprise: `rm $file`.
+            Value::Null => {
+                return Err(ErrorKind::Value("one of the arguments is null, not text".to_string()));
+            }
+            other => arguments.push(text_in_command(other)),
+        }
+    }
+    Ok(arguments)
 }
 
 /// For `~` or `~/some/path`, the home folder and the text after the `~`.

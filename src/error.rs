@@ -43,6 +43,34 @@ pub enum ErrorKind {
     #[error("expected a command before `|`")]
     NothingBeforePipe,
 
+    /// The code stops where something is still missing, like a closing `)`.
+    #[error("the code ends too early: expected {expected}")]
+    UnexpectedEnd { expected: String },
+
+    #[error("unexpected {found}: expected {expected}")]
+    Unexpected { found: String, expected: String },
+
+    #[error("unexpected `{0}`: text needs quotes, like \"{0}\"")]
+    UnexpectedCharacter(char),
+
+    #[error("unexpected `(`: to use it as text, put it in quotes. To call a function, write `(` right after its name")]
+    ParenthesisInCommand,
+
+    #[error("`{0}` is not a number: the units are b, kb, mb, gb for sizes, and ms, s, m, h for durations")]
+    BadNumber(String),
+
+    #[error("`{0}` is a word of the language, so it can't be a name")]
+    ReservedWord(String),
+
+    #[error(
+        "expected a single value after `=`. Text needs quotes, and `x = $(command)` keeps the output of a command. \
+         To set an environment variable, write `env.NAME = \"value\"`"
+    )]
+    CommandAfterEquals,
+
+    #[error("the name of a field can't contain `${{...}}`")]
+    CodeInFieldName,
+
     #[error("unknown escape `\\{0}`: write `\\\\{0}`, or use a raw string like r\"\\{0}\"")]
     UnknownEscape(char),
 
@@ -56,6 +84,20 @@ pub enum ErrorKind {
     /// Part of the language design, but not built yet.
     #[error("{0} not supported yet")]
     NotSupportedYet(&'static str),
+
+    // --- An expression could not be evaluated. ---
+    #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\"")]
+    UnknownVariable(String),
+
+    #[error("there is no function or built-in command called `{0}`")]
+    UnknownFunction(String),
+
+    #[error("write `env.NAME = \"value\"` to set an environment variable")]
+    WrongEnvironmentTarget,
+
+    /// A value that doesn't fit where it is used, like `1 + "a"`.
+    #[error("{0}")]
+    Value(String),
 
     // --- A command could not be started, or it failed. ---
     #[error("command not found: {0}")]
@@ -71,12 +113,27 @@ pub enum ErrorKind {
     /// A built-in command failed, with its own message.
     #[error("{0}")]
     Builtin(String),
+
+    /// An error that already knows its place. A built-in like `filter` gives it
+    /// when the function it calls fails, to point inside that function.
+    #[error("{}", .0.kind)]
+    Located(Box<Error>),
 }
 
 impl ErrorKind {
     /// Adds the place in the source code, which turns the kind into a full [`Error`].
     pub fn at(self, span: Span) -> Error {
-        Error { kind: self, span }
+        match self {
+            ErrorKind::Located(error) => *error,
+            kind => Error { kind, span },
+        }
+    }
+}
+
+/// Lets `?` turn an [`Error`] into an [`ErrorKind`], for the built-ins that call functions.
+impl From<Error> for ErrorKind {
+    fn from(error: Error) -> ErrorKind {
+        ErrorKind::Located(Box::new(error))
     }
 }
 
@@ -88,7 +145,10 @@ impl Error {
             ErrorKind::CommandFailed { exit_code, .. } => *exit_code,
             ErrorKind::CommandNotFound(_) => 127,
             ErrorKind::CannotRun { .. } => 126,
-            ErrorKind::Builtin(_) => 1,
+            ErrorKind::Builtin(_)
+            | ErrorKind::Value(_)
+            | ErrorKind::UnknownVariable(_)
+            | ErrorKind::UnknownFunction(_) => 1,
             _ => 2,
         }
     }
@@ -98,7 +158,10 @@ impl Error {
     pub fn is_unfinished_code(&self) -> bool {
         matches!(
             self.kind,
-            ErrorKind::UnclosedQuote(_) | ErrorKind::NothingAfterBackslash | ErrorKind::NothingAfterPipe
+            ErrorKind::UnclosedQuote(_)
+                | ErrorKind::NothingAfterBackslash
+                | ErrorKind::NothingAfterPipe
+                | ErrorKind::UnexpectedEnd { .. }
         )
     }
 }

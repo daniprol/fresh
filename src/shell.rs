@@ -1,0 +1,98 @@
+//! What the shell remembers between statements: environment variables and
+//! ordinary variables.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::env::Environment;
+use crate::value::Value;
+
+/// The state of a running shell. Every part of the evaluator works on it.
+///
+/// A clone is an independent copy: `parallel` gives one to each function it
+/// runs, so they can't disturb each other.
+#[derive(Clone)]
+pub struct Shell {
+    /// `env.HOME`, `env.PATH`... Every program we start receives these.
+    pub environment: Environment,
+    /// `x = 5`
+    pub variables: Variables,
+    /// How many function calls we are inside of.
+    pub call_depth: usize,
+}
+
+impl Shell {
+    pub fn new() -> Shell {
+        Shell {
+            environment: Environment::from_current_process(),
+            variables: Variables::default(),
+            call_depth: 0,
+        }
+    }
+}
+
+/// Variables by name.
+///
+/// `Arc` shares one map between several owners, so copying it costs nothing
+/// however much data it holds. The map is only copied for real when someone
+/// changes it while it is shared (`Arc::make_mut`).
+pub type SharedVariables = Arc<HashMap<String, Value>>;
+
+/// The variables that code can see right now.
+///
+/// The rules are the ones of Python. A function has its own variables, which end
+/// with the call. It can read the global ones, but assigning to a name inside it
+/// creates a variable of its own. `if`, `for` and other blocks don't have their own.
+#[derive(Clone, Default)]
+pub struct Variables {
+    globals: SharedVariables,
+    /// The variables of the running function, or `None` outside of functions.
+    locals: Option<SharedVariables>,
+}
+
+impl Variables {
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        let local = self.locals.as_ref().and_then(|locals| locals.get(name));
+        local.or_else(|| self.globals.get(name))
+    }
+
+    /// The variable, to change a part of it in place, as in `user.name = "Ada"`.
+    ///
+    /// Inside a function, a global variable is copied into the function first.
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
+        let value = self.get(name)?;
+        if let Some(locals) = &self.locals
+            && !locals.contains_key(name)
+        {
+            self.set(name, value.clone());
+        }
+        self.current_scope().get_mut(name)
+    }
+
+    /// Creates or replaces a variable.
+    pub fn set(&mut self, name: &str, value: Value) {
+        self.current_scope().insert(name.to_string(), value);
+    }
+
+    /// Where new variables go: the running function, or else the global variables.
+    fn current_scope(&mut self) -> &mut HashMap<String, Value> {
+        let scope = self.locals.as_mut().unwrap_or(&mut self.globals);
+        Arc::make_mut(scope)
+    }
+
+    /// The variables a new function must remember: those of the function that
+    /// creates it. Global ones are not included, because they are always visible.
+    pub fn to_capture(&self) -> SharedVariables {
+        self.locals.clone().unwrap_or_default()
+    }
+
+    /// Starts a function call with these variables. Returns those of the caller,
+    /// which [`Variables::leave_function`] needs to go back.
+    pub fn enter_function(&mut self, locals: SharedVariables) -> Option<SharedVariables> {
+        self.locals.replace(locals)
+    }
+
+    pub fn leave_function(&mut self, caller_locals: Option<SharedVariables>) {
+        self.locals = caller_locals;
+    }
+}
