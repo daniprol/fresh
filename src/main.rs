@@ -7,9 +7,9 @@
 //! | `main.rs`    | the command line: prompt, script or `-c`                  |
 //! | `repl/`      | the interactive prompt: colors, suggestions, completion   |
 //! | `lexer.rs`   | code to tokens                                            |
-//! | `parser.rs`  | tokens to a syntax tree                                   |
+//! | `parser/`    | tokens to a syntax tree                                   |
 //! | `ast.rs`     | the types of that tree                                    |
-//! | `eval.rs`    | runs the tree                                             |
+//! | `eval/`      | runs the tree                                             |
 //! | `expand.rs`  | `~` and wildcards like `*.log`                            |
 //! | `builtins/`  | the commands inside the shell, like `cd`                  |
 //! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |

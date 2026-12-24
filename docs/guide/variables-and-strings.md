@@ -1,14 +1,8 @@
 ---
-status: planned
 description: Variables, string interpolation and raw strings in fresh, and the difference between command mode and expression mode.
 ---
 
 # Variables and strings
-
-!!! planned "Planned for phase 2"
-
-    This page describes the design. Quotes already work in commands, but variables and `${ }` are not
-    available yet.
 
 ```fresh
 branch = "main"
@@ -31,6 +25,9 @@ an object:
 server = { host: "localhost", port: 3000 }
 server.port = 8080
 ```
+
+Inside a function, assigning to a name creates a variable that ends with the function, as in Python. The blocks of
+`if` and `for` have no variables of their own.
 
 ## Command mode and expression mode
 
@@ -110,6 +107,13 @@ fresh never splits a variable on spaces, so a file name with a space stays one a
 
 In Bash, `cp $report backups/` without the quotes would look for two files, `report` and `2026.pdf`.
 
+A list becomes one argument for each of its items, and a file from `ls` becomes its path:
+
+```fresh
+changed = ["README.md", "src/main.rs"]
+git add $changed
+```
+
 ## Put values inside strings
 
 Inside double quotes, `${ }` holds any expression:
@@ -128,7 +132,8 @@ name = "photo"
 cp "${name}.png" "backups/${name}.png"
 ```
 
-Without the string, `$name.png` means the field `png` of `name`.
+Without the string, `$name.png` means the field `png` of `name`. In a command, braces are enough: `cp ${name}.png backups/`.
+Any other text can follow a variable directly, as in `$folder/src`.
 
 `${ }` also works as an argument on its own, as in `echo ${price * 3}`.
 

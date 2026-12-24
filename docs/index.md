@@ -68,11 +68,7 @@ Data keeps its shape, too. `ls` and `open` give you a table, and so does the out
 docker ps | detect columns | first 5
 ```
 
-## Where it is going
-
-!!! planned "Planned for phase 2"
-
-    This is the design, and it does not run yet. The [roadmap](roadmap.md) shows what comes when.
+## Ask for what you want
 
 Most shells pass text from one command to the next, and you cut it back into pieces. In the table that `ls` gives
 you, a size is a size, so you can ask for it by name:

@@ -1,14 +1,8 @@
 ---
-status: planned
 description: In fresh, pipelines carry typed values such as tables, sizes and lists instead of plain text.
 ---
 
 # Structured data
-
-!!! planned "Partly available"
-
-    `ls`, `open`, `sort`, `reverse`, `first` and `last` work today, and so do tables. `filter`, `map`, `sort-by` and
-    the form with parentheses, `first(10)`, are planned for phase 2. Until then, write `first 10`.
 
 Say you want the names of all files over 1 MB in the current folder, sorted. In fresh you write:
 
@@ -140,6 +134,9 @@ Use `sort` for a list of plain values, and `sort-by` for a table, where you name
 ls | map(f => f.name) | sort
 ls | sort-by(size)
 ```
+
+`sort-by` goes from small to large. It also takes a function, to sort by something you calculate:
+`sort-by(f => f.name.length)`.
 
 `reverse` turns a list around. `first` and `last` keep part of it:
 

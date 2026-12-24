@@ -120,17 +120,17 @@ is all you need.
 
 ## What comes next
 
-!!! planned "Planned for phases 2 and 3"
-
-    The code below shows the design. It does not run yet.
-
-In phase 2, you can filter that table of files by their real size:
+You can filter that table of files by their real size:
 
 ```fresh
 ls | filter(f => f.size > 1mb) | sort-by(size)
 ```
 
-In phase 3, you can write scripts with conditions, functions and error handling:
+!!! planned "Planned for phase 3"
+
+    The code below shows the design. It does not run yet.
+
+You will also be able to write scripts with conditions, functions and error handling:
 
 ```fresh
 try {
