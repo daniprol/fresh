@@ -1,0 +1,90 @@
+//! Uses the prompt like a person would, through a simulated terminal.
+#![cfg(unix)]
+
+use std::process::Command;
+
+use rexpect::session::{PtySession, spawn_command};
+use tempfile::TempDir;
+
+/// How long to wait for some text to appear before the test fails.
+const TIMEOUT_MILLISECONDS: u64 = 10_000;
+
+/// Starts the interactive shell in `home`, which is also its home folder.
+fn start_shell(home: &TempDir) -> PtySession {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fresh"));
+    command
+        .current_dir(home)
+        .env("HOME", home.path().canonicalize().unwrap());
+    command.env("TERM", "xterm");
+    let mut shell = spawn_command(command, Some(TIMEOUT_MILLISECONDS)).unwrap();
+    wait_for_prompt(&mut shell);
+    shell
+}
+
+/// Waits until the shell is ready for a new line.
+fn wait_for_prompt(shell: &mut PtySession) {
+    // The line editor sends this code each time it starts reading. It turns on
+    // "bracketed paste", so the terminal marks text that is pasted, not typed.
+    shell.exp_string("\x1b[?2004h").unwrap();
+}
+
+/// Types a line and waits for the text it should print.
+///
+/// The prompt also shows what is typed, so `expected` must not be part of `line`.
+fn type_and_expect(shell: &mut PtySession, line: &str, expected: &str) {
+    shell.send_line(line).unwrap();
+    shell.exp_string(expected).unwrap();
+}
+
+#[test]
+fn navigates_and_runs_commands() {
+    let home = TempDir::new().unwrap();
+    std::fs::create_dir(home.path().join("projects")).unwrap();
+    let mut shell = start_shell(&home);
+    type_and_expect(&mut shell, "cd projects", "~/projects");
+    type_and_expect(&mut shell, "echo hello | rev", "olleh");
+    type_and_expect(&mut shell, "gti", "command not found: gti");
+    type_and_expect(&mut shell, "false; echo hello | rev", "false failed with exit code 1");
+    shell.send_line("exit").unwrap();
+    shell.exp_eof().unwrap();
+
+    let history = std::fs::read_to_string(home.path().join(".fresh_history")).unwrap();
+    assert!(history.contains("echo hello | rev"));
+}
+
+#[test]
+fn ctrl_c_ends_the_program_but_not_the_shell() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    // `cat` repeats each line we type, forever. We type once `ydaer` shows that
+    // the line editor has given the terminal back. (Here the terminal itself
+    // doesn't show what is typed into a program, so `typed` comes from `cat`.)
+    type_and_expect(&mut shell, "echo ready | rev; cat", "ydaer");
+    type_and_expect(&mut shell, "typed", "typed");
+    shell.send_control('c').unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "echo alive | rev", "evila");
+
+    // At the prompt, Ctrl+C drops the line.
+    wait_for_prompt(&mut shell);
+    shell.send("echo dropped").unwrap();
+    shell.send_control('c').unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "echo again | rev", "niaga");
+}
+
+#[test]
+fn unfinished_code_continues_on_the_next_line() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    shell.send_line("echo hello |").unwrap();
+    type_and_expect(&mut shell, "rev", "olleh");
+}
+
+#[test]
+fn ctrl_d_closes_the_shell() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    shell.send_control('d').unwrap();
+    shell.exp_eof().unwrap();
+}

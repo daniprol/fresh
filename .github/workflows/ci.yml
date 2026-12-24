@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: j178/prek-action@v3.1.3
+        with:
+          install-only: true
+      # The same hooks developers run on commit and on push (see prek.toml).
+      - name: Commit hooks (cargo fmt, file checks)
+        run: prek run --all-files --show-diff-on-failure
+      - name: Push hooks (clippy, cargo test)
+        run: prek run --all-files --stage pre-push
+
+  other-platforms:
+    # The hooks run on Linux. macOS runs the tests too. The tests need Unix programs, so on
+    # Windows only the few that don't are run: it mostly checks that fresh compiles.
+    name: Tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
