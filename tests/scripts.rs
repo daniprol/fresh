@@ -123,15 +123,13 @@ fn ls_gives_a_table() {
     let table = print("ls");
     assert!(table.starts_with("name            path            type         size   modified\n"));
     assert!(!table.contains(".hidden.log"));
-    // `modified` is different each time, so the rest of the test looks at the other columns.
-    let rows = |code: &str| {
-        print(&format!(
-            "{code} | to json | jq -r '.[] | [.name, .path, .type, .size] | join(\" \")'"
-        ))
-    };
-    assert_eq!(rows("ls src"), "main.rs src/main.rs file 0\n");
-    assert_eq!(rows("ls [as]*"), "a.log a.log file 1536\nsrc src dir 4096\n");
-    assert_eq!(rows("ls link"), "link link broken link 7\n");
+    // Leaves out `modified`, which is different each time.
+    let rows = |code: &str| print(&format!("{code} | to csv | cut -d , -f 1-4 | tail -n +2"));
+    assert_eq!(rows("ls src"), "main.rs,src/main.rs,file,0\n");
+    assert_eq!(rows("ls [ab].log"), "a.log,a.log,file,1536\nb.log,b.log,file,0\n");
+    assert_eq!(rows("ls link"), "link,link,broken link,7\n");
+    // A folder is a row of its own when there are several paths.
+    assert!(rows("ls src a.log").starts_with("src,src,dir,"));
 
     // With a flag, it is the Unix program.
     assert_eq!(print("ls -a src"), ".\n..\nmain.rs\n");
@@ -176,7 +174,7 @@ fn turns_text_into_data_and_back() {
     );
     assert_eq!(
         output_of(r#"printf 'root:0\n# comment\nana:1000\n' | parse "{user}:{uid}""#),
-        "user  uid\nroot    0\nana   1000\n"
+        "user  uid\nroot     0\nana   1000\n"
     );
     assert_eq!(
         output_of(r#"printf 'NAME   AGE\nweb    2 days\n' | detect columns"#),
@@ -208,7 +206,10 @@ fn changes_the_folder() {
     let folder = example_folder();
     // macOS reaches its temporary folder through a link, and `pwd` shows the real path.
     let home = folder.path().canonicalize().unwrap();
-    let output = run_in(&home, "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD OLDPWD");
+    let output = run_in(
+        &home,
+        "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD; printenv OLDPWD",
+    );
     let home = home.display();
     assert_eq!(stdout(&output), format!("{home}/src\n{home}\n{home}\n{home}\n/\n"));
 

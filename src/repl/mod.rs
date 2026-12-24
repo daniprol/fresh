@@ -1,0 +1,90 @@
+//! The interactive shell: shows a prompt, reads a line, runs it, and repeats
+//! (a "read-eval-print loop").
+//!
+//! | File             | Job                                              |
+//! |------------------|--------------------------------------------------|
+//! | `mod.rs`         | the loop                                         |
+//! | `prompt.rs`      | the text before the cursor                       |
+//! | `line_helper.rs` | answers the line editor's questions while typing |
+//! | `highlight.rs`   | which color each piece of the code gets          |
+//! | `complete.rs`    | what the Tab key offers                          |
+//! | `programs.rs`    | the commands that can run                        |
+//! | `colors.rs`      | the colors, in the terminal's own codes          |
+
+mod colors;
+mod complete;
+mod highlight;
+mod line_helper;
+mod programs;
+mod prompt;
+
+use rustyline::error::ReadlineError;
+use rustyline::history::DefaultHistory;
+use rustyline::{CompletionType, Config, Editor};
+
+use self::line_helper::LineHelper;
+use crate::env::Environment;
+use crate::{eval, parser, report};
+
+/// The file in the home folder that remembers the lines you typed.
+const HISTORY_FILE: &str = ".fresh_history";
+
+/// The exit code of a program that was ended with Ctrl+C.
+const CTRL_C_EXIT_CODE: i32 = 130;
+
+/// Runs the interactive shell until `exit` or Ctrl+D.
+pub fn run(environment: &mut Environment) -> rustyline::Result<()> {
+    // Tab completes as far as it can, and then lists what is possible.
+    let config = Config::builder()
+        .completion_type(CompletionType::List)
+        .completion_show_all_if_ambiguous(true)
+        .build();
+    let mut editor: Editor<LineHelper, DefaultHistory> = Editor::with_config(config)?;
+
+    let history_path = environment.home_folder().map(|home| home.join(HISTORY_FILE));
+    if let Some(path) = &history_path {
+        // It fails the first time, when the file doesn't exist yet.
+        let _ = editor.load_history(path);
+    }
+
+    let mut last_exit_code = 0;
+    loop {
+        // A new copy each time, because the last line may have changed `PATH`.
+        editor.set_helper(Some(LineHelper::new(environment.clone())));
+        let line = match editor.readline(&prompt::prompt(environment, last_exit_code)) {
+            Ok(line) => line,
+            // Ctrl+C drops the line and starts a new one.
+            Err(ReadlineError::Interrupted) => continue,
+            // Ctrl+D closes the shell.
+            Err(ReadlineError::Eof) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        editor.add_history_entry(&line)?;
+        if let Some(path) = &history_path {
+            // Saved before running, so the line isn't lost if it closes the
+            // shell. Not being able to save it is no reason to stop working.
+            let _ = editor.append_history(path);
+        }
+        last_exit_code = run_line(&line, environment);
+    }
+}
+
+/// Runs one line and returns its exit code.
+fn run_line(line: &str, environment: &mut Environment) -> i32 {
+    let result = parser::parse(line).and_then(|program| eval::run_program(&program, environment));
+    let Err(error) = result else {
+        return 0;
+    };
+    let exit_code = error.exit_code();
+    if exit_code == CTRL_C_EXIT_CODE {
+        // The terminal shows `^C` where the cursor was. Leave that line behind.
+        println!();
+    } else {
+        report::show_prompt_error(&error, line);
+    }
+    exit_code
+}

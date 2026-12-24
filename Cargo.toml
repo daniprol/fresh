@@ -16,11 +16,12 @@ csv = "1.4.0"
 ctrlc = "3.5.4"
 glob = "0.3.4"
 indexmap = "2.15.0"
+miette = { version = "7.6.0", default-features = false, features = ["fancy-no-backtrace"] }
 regex = "1.13.2"
 rustyline = { version = "19.0.0", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 thiserror = "2.0.24"
-toml = "1.2.3"
+toml = { version = "1.2.3", features = ["preserve_order"] }
 yaml_serde = "0.10.7"
 
 [dev-dependencies]

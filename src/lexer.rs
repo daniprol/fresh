@@ -9,7 +9,7 @@ use crate::ast::{Word, WordPart};
 use crate::error::{ErrorKind, Result, Span};
 
 /// Characters that need a `\` (or quotes) to be used as plain text in a word.
-const SPECIAL_CHARACTERS: &str = "|;&\"'$(){}<>#*?[]~\\";
+pub const SPECIAL_CHARACTERS: &str = "|;&\"'$(){}<>#*?[]~\\";
 
 #[derive(Debug, PartialEq)]
 pub enum Token {

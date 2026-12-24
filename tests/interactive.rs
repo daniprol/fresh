@@ -9,13 +9,18 @@ use tempfile::TempDir;
 /// How long to wait for some text to appear before the test fails.
 const TIMEOUT_MILLISECONDS: u64 = 10_000;
 
+/// What the terminal sends when the right arrow key is pressed.
+const RIGHT_ARROW: &str = "\x1b[C";
+
 /// Starts the interactive shell in `home`, which is also its home folder.
 fn start_shell(home: &TempDir) -> PtySession {
     let mut command = Command::new(env!("CARGO_BIN_EXE_fresh"));
     command
         .current_dir(home)
         .env("HOME", home.path().canonicalize().unwrap());
-    command.env("TERM", "xterm");
+    // In a terminal without Unicode, errors are drawn with plain characters,
+    // the only ones that these simulated terminals can read back.
+    command.env("TERM", "xterm").env("LC_ALL", "C");
     let mut shell = spawn_command(command, Some(TIMEOUT_MILLISECONDS)).unwrap();
     wait_for_prompt(&mut shell);
     shell
@@ -98,4 +103,33 @@ fn ctrl_d_closes_the_shell() {
     let mut shell = start_shell(&home);
     shell.send_control('d').unwrap();
     shell.exp_eof().unwrap();
+}
+
+#[test]
+fn the_right_arrow_accepts_a_suggestion_from_the_history() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    type_and_expect(&mut shell, "echo hello | rev", "olleh");
+    wait_for_prompt(&mut shell);
+    shell.send("ec").unwrap();
+    type_and_expect(&mut shell, RIGHT_ARROW, "olleh");
+}
+
+#[test]
+fn tab_completes_commands_and_files() {
+    let home = TempDir::new().unwrap();
+    std::fs::write(home.path().join("my notes.txt"), "hello").unwrap();
+    let mut shell = start_shell(&home);
+    type_and_expect(&mut shell, "rev my\t", "olleh");
+    wait_for_prompt(&mut shell);
+    // Tab also adds the space after `echo`.
+    type_and_expect(&mut shell, "ech\tone | rev", "eno");
+}
+
+#[test]
+fn errors_point_at_the_mistake() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    type_and_expect(&mut shell, "echo hi | gti", "command not found: gti");
+    shell.exp_string("^^^").unwrap();
 }
