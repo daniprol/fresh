@@ -1,0 +1,79 @@
+/* Colors: a leaf green for links and buttons, in light and dark mode. */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0f7a55;
+  --md-accent-fg-color: #0f7a55;
+  --md-accent-fg-color--transparent: #0f7a551a;
+  --md-typeset-a-color: #0f7a55;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #5fd6a4;
+  --md-primary-bg-color: #06281b;
+  --md-accent-fg-color: #5fd6a4;
+  --md-accent-fg-color--transparent: #5fd6a41a;
+  --md-typeset-a-color: #5fd6a4;
+}
+
+/* The "planned" marker: a clock, in the sidebar and in notes at the top of a page. */
+
+:root {
+  --fresh-clock: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>');
+  --fresh-planned: #b7791f;
+}
+
+.md-status--planned::after {
+  -webkit-mask-image: var(--fresh-clock);
+  mask-image: var(--fresh-clock);
+}
+
+.md-typeset .admonition.planned {
+  background-color: color-mix(in srgb, var(--fresh-planned) 12%, transparent);
+}
+
+.md-typeset .planned > .admonition-title::before {
+  background-color: var(--fresh-planned);
+  -webkit-mask-image: var(--fresh-clock);
+  mask-image: var(--fresh-clock);
+}
+
+/* Home page: the introduction at the top, and cards in two columns. */
+
+.md-content__inner:has(.hero) > .md-content__button {
+  display: none;
+}
+
+@media (min-width: 60em) {
+  .md-content__inner:has(.hero) .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.md-typeset .hero {
+  padding: 2.5rem 0 1.5rem;
+  text-align: center;
+}
+
+.md-typeset .hero h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+/* The link symbol after a heading takes up space and pushes the title off center. */
+.md-typeset .hero .headerlink {
+  display: none;
+}
+
+.md-typeset .hero-text {
+  max-width: 34rem;
+  margin: 0 auto 1.5rem;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.95rem;
+}
+
+.md-typeset .hero .md-button {
+  margin: 0.25rem;
+}
