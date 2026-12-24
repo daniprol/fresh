@@ -2,8 +2,7 @@
 
 An ergonomic, user-friendly shell written in Rust. Commands work the way you know from bash, without its traps.
 
-> **Early days.** You can move around, run programs, connect them with pipes and work with structured data. Variables,
-> functions (`ls | filter(f => f.size > 1mb)`), `if`/`for`/`fn` and redirections (`>`) come next.
+> **Early days.** Commands, pipes, variables and structured data work. `if`/`for`/`fn` and redirections (`>`) come next.
 
 ## Quickstart
 
@@ -61,6 +60,16 @@ fresh deploy.fresh
 │ files.rs   │ src/builtins/files.rs   │ file │ 4.8kb │ 2026-12-24 18:30:00 │
 │ formats.rs │ src/builtins/formats.rs │ file │  12kb │ 2026-12-24 18:30:00 │
 ╰────────────┴─────────────────────────┴──────┴───────┴─────────────────────╯
+```
+
+Ask for what you want, with functions like the ones in JavaScript:
+
+```bash
+ls | filter(f => f.size > 1mb) | sort-by(size) | map(f => f.name)
+
+limit = 500kb
+large = f => f.size > limit
+ls src | filter(large) | first(3)
 ```
 
 The output of any program can become data too:

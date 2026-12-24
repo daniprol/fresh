@@ -20,10 +20,9 @@ Take `ls -la | grep Cargo`:
 
 ### Reading code
 
-- **Two modes.** `a-b` is one word in a command, and a subtraction in an expression. Only the parser knows which one it
-  is reading, so the lexer never splits the code up front. The parser asks for the next token in the mode it needs, and
-  peeking rewinds the lexer instead of storing a token. Expression mode will be a second method,
-  `next_expression_token`.
+- **Three modes.** `a-b` is one word in a command, a subtraction in an expression, and just text inside `"..."`. Only the
+  parser knows which one it is reading, so the lexer never splits the code up front. The parser asks for the next token
+  in the mode it needs, and peeking rewinds the lexer instead of storing a token.
 - **Statements end** at a newline or a `;`. A line continues after a final `|` or `\`, and inside open quotes.
 - **Comments** start with `#` or `//` at the start of a word. `issue#12` and `http://...` are ordinary words.
 - **In a command, everything is text unless marked.** A word may contain any character except spaces and
@@ -31,6 +30,11 @@ Take `ls -la | grep Cargo`:
   `--name="my file".txt`.
 - **`$` marks a variable in a command**, also for the environment: `echo $env.HOME`. In `echo env.HOME`, `env.HOME` is
   text, like the file name `main.rs`.
+- **`$name` takes the `.field` and `[index]` attached to it**, and nothing else: `$folder/src` works, but `$name.png` is
+  the field `png`. Write `${name}.png` for that.
+- **A stage can be a value**, to show it or to send it down the pipeline: `$files | sort`, `1..10 | map(...)`, `(1 + 2)`.
+- **`x = ...` takes an expression, not a command.** `x = git status` is an error that explains `$(...)`.
+- **Inside brackets, newlines mean nothing.** Elsewhere they end the statement, except after an operator.
 - **Braces without spaces are text**, because programs use them: `stash@{0}`, `find . -exec rm {} +`. A block needs
   spaces inside its braces: `{ ls }`.
 - **Not built yet means an error**, never text passed to a program by accident.
@@ -62,12 +66,29 @@ Take `ls -la | grep Cargo`:
 
 - **Nothing is remembered between key presses.** Colors and completion look at the disk each time, so a program that was
   just installed is known at once.
-- **The prompt reads code with the shell's own lexer**, so colors never disagree with what will run.
+- **The prompt reads code with the shell's own parser** (`src/parser/typing.rs`), so colors never disagree with what will
+  run.
+
+### The language
+
+- **Variables follow Python's rules.** A function has its own variables. It can read the global ones, but assigning to a
+  name inside it creates a variable of its own. `if`, `for` and other blocks have none of their own.
+- **A function made inside another one remembers its variables** as they were at that moment (a closure).
+- **Nothing is converted silently.** `"5" + 1` and `1kb > 5` are errors, `"1" == 1` is false, and conditions must be
+  `true` or `false`.
+- **`5 / 2` is 2.5 and `6 / 2` is the whole number 3.** Sizes and durations are never negative.
+- **`not a == b` means `not (a == b)`**, as in Python. The original grammar binds `not` tighter.
+- **`1..10` includes 10**, and a range that would count down is empty. So `1..count` does nothing when `count` is 0.
+- **Calls** look for a function of the user first, and then for a built-in. `sort-by(size)` is the one place where a lone
+  name means a field, unless it is a function. What comes from a `|` is the first argument of a user's function.
+- **As an argument**, a file from `ls` becomes its path, and a list becomes one argument per item. `null` is an error for
+  a program, because the text "null" would be a bad surprise.
+- **`env.NAME` is `null` when it isn't set.** Any other missing field is an error.
 
 ### Data
 
 - **`Value`** (`src/value.rs`) is every piece of data. A table is a list of objects with the same keys, not a type of its
-  own. The language will add ranges, functions and process handles as new variants.
+  own. A range is a value too, so `1..1000000000` doesn't fill the memory.
 - **As text**, a size or a duration is written with its unit (`1.5kb`, where 1kb is 1024 bytes). In JSON, CSV and YAML
   it is a plain number, in bytes or milliseconds, because that is what other programs can read.
 - **Tables are for people** (`src/table.rs`). Lists of objects, and single objects, are printed as a table: with borders
@@ -95,7 +116,7 @@ Take `ls -la | grep Cargo`:
 
 ### Built-in commands
 
-A built-in is one function in `src/builtins/`: it receives a `BuiltinCall` (arguments, input and environment) and returns
+A built-in is one function in `src/builtins/`: it receives a `BuiltinCall` (arguments, input and the shell) and returns
 a `Value` or an error message. Each file lists its own commands in `BUILTINS`, and `mod.rs` lists the files.
 
 ## Open questions
@@ -105,10 +126,6 @@ confirmed by the change that builds it.
 
 | Question | Suggestion |
 |---|---|
-| `sort-by(size)`: names have no `-` in the grammar, and `size` looks like a variable | Allow `-` in the name of a command call. `sort-by` alone reads a lone name as a field |
-| `server.kill()` doesn't match "a name followed by `(`" | Also accept a chain of names before the `(` |
 | `$(cmd)` has `.code`, but a failing command is an error | Inside `$(...)`, a failure is stored in `.code` instead |
-| `convert $img`, where `img` is a file object from `ls` | A file object becomes its `path` when used as an argument |
-| Does `1..10` include 10? | Yes, as people read it |
 | Is a name in a `match` pattern compared, or does it catch any value? | It catches any value, as in Rust and Python |
 | `err.stderr` in a `catch`, when errors normally go straight to the terminal | Inside `try`, copy them while still showing them |

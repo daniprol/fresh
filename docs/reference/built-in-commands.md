@@ -6,8 +6,7 @@ description: Every command built into fresh, with its signature, an example and 
 
 These commands are part of fresh itself. Anything else you type runs as an external program.
 
-fresh is built in [four phases](../roadmap.md). The commands that take a function,
-`filter`, `map`, `sort-by` and `parallel`, are planned. All the others work today.
+fresh is built in [four phases](../roadmap.md). All of these commands work today.
 
 | Command | What it does | Phase |
 | --- | --- | --- |
@@ -17,13 +16,13 @@ fresh is built in [four phases](../roadmap.md). The commands that take a functio
 | [`sleep`](#sleep) | Wait | 2, available |
 | [`ls`](#ls) | List files as a table | 2, available |
 | [`open`](#open) | Read a file | 2, available |
-| [`filter`](#filter) | Keep matching items | 2, planned |
-| [`map`](#map) | Transform each item | 2, planned |
+| [`filter`](#filter) | Keep matching items | 2, available |
+| [`map`](#map) | Transform each item | 2, available |
 | [`sort`](#sort) | Sort a list | 2, available |
 | [`reverse`](#reverse) | Turn a list around | 2, available |
-| [`sort-by`](#sort-by) | Sort a table by a field | 2, planned |
+| [`sort-by`](#sort-by) | Sort a table by a field | 2, available |
 | [`first`, `last`](#first-and-last) | Keep the first or last items | 2, available |
-| [`parallel`](#parallel) | Run a function on many items at once | 3, planned |
+| [`parallel`](#parallel) | Run a function on many items at once | 3, available |
 | [`from`](#from) | Turn text into data | 3, available |
 | [`to`](#to) | Turn data into text | 3, available |
 | [`detect columns`](#detect-columns) | Turn aligned columns into a table | 3, available |
@@ -38,8 +37,6 @@ number can follow. Commands with parentheses take them directly after the name, 
 `echo` is also a program on your system, and so are `ls` and `sort`. The built-in wins, **except when the first
 argument is a flag**. `ls src` is the built-in, and `ls -la src` runs the Unix program. In the same way, `sort -n`,
 `echo -n hello` and `open -a Safari` (on macOS) run the programs you know.
-
-## Available
 
 ### cd
 
@@ -159,12 +156,6 @@ template must match as written. Lines that don't match are left out.
 git log "--format=%h: %an" | parse "{hash}: {author}"
 ```
 
-## Planned
-
-!!! planned "Planned for phases 2 and 3"
-
-    These commands are not available yet.
-
 ### filter
 
 `filter(fn)` keeps the items for which the function returns `true`.
@@ -183,19 +174,20 @@ ls | map(f => f.name)
 
 ### sort-by
 
-`sort-by(field)` sorts a table by one of its fields.
+`sort-by(field)` sorts a table by one of its fields, from small to large. `sort-by(fn)` sorts by the result of a function.
 
 ```fresh
 ls | sort-by(size)
+ls | sort-by(f => f.name.length)
 ```
 
 ### parallel
 
-`parallel(fn)` runs a function on every item of a list, several at a time. See
-[Background and parallel work](../guide/background-and-parallel.md).
+`parallel(fn)` is `map` on all the cores of your computer: it runs the function on several items at a time. The results
+keep the order of the items. See [Background and parallel work](../guide/background-and-parallel.md).
 
 ```fresh
-ls *.png | parallel(img => $(convert $img.path "${img.name}.webp"))
+1..100 | parallel(n => n * n)
 ```
 
 ## See also

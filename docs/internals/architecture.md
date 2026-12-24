@@ -90,16 +90,17 @@ a line of code passes through them:
 | File | What it is for |
 | --- | --- |
 | `main.rs` | Entry point: the prompt, a script file, or `-c` |
-| `repl.rs` | The interactive prompt and its history |
+| `repl/` | The interactive prompt and its history |
 | `lexer.rs` | Text to tokens |
-| `parser.rs` | Tokens to a tree |
+| `parser/` | Tokens to a tree |
 | `ast.rs` | The types that make up the tree |
-| `eval.rs` | Walks the tree and runs it |
+| `eval/` | Walks the tree and runs it |
 | `expand.rs` | `~` and wildcards |
 | `builtins/` | The commands inside the shell, such as `cd` |
 | `exec.rs` | External programs: starting, pipes, waiting, ++ctrl+c++ |
 | `value.rs` | The data that goes through pipelines |
 | `table.rs` | Shows that data to people, as tables |
+| `shell.rs` | What the shell remembers, such as variables |
 | `env.rs` | Environment variables |
 | `error.rs` | Everything that can go wrong |
 
@@ -107,10 +108,6 @@ a line of code passes through them:
 change the code.
 
 ## Values and pipeline data
-
-!!! planned "Planned for phase 2"
-
-    The types exist in the code, but most kinds of values have no syntax yet.
 
 Every variable, expression result and table cell is a `Value`. It is one type with a fixed set of kinds:
 null, booleans, integers, floats, sizes, durations, strings, bytes, lists, objects, ranges, functions and

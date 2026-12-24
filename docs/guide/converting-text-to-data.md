@@ -13,11 +13,6 @@ curl -s https://api.github.com/repos/rust-lang/rust/tags | from json | first 3
 
 `from json` reads the response and passes on a list of objects, which fresh prints as a table.
 
-!!! planned "With functions, from phase 2"
-
-    `filter`, `map` and `sort-by` are not available yet. With them, you will be able to ask for
-    `... | from json | filter(u => u.active)`.
-
 ## Which converter to use
 
 | The text looks like | Use |

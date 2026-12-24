@@ -1,13 +1,8 @@
 ---
-status: planned
 description: The kinds of values in fresh, how to write them, and the units for sizes and durations.
 ---
 
 # Types and units
-
-!!! planned "Planned for phase 2"
-
-    This page describes the design. The feature is not available yet.
 
 Every variable and every item in a pipeline is a value with a type:
 
@@ -98,12 +93,22 @@ user = { name: "Ada", "home folder": "/home/ada" }
 ```
 
 Quote a field name if it contains spaces or other special characters. Read values with a dot or
-with brackets:
+with brackets. The first item of a list is number 0, and `servers[-1]` is the last one:
 
 ```fresh
 echo "${user.name} uses ${servers[0]}"
 home = user["home folder"]
 ```
+
+An item or a field that doesn't exist is an error, which lists the fields there are.
+
+A few fields are always there:
+
+| Field | Of | What it gives |
+| --- | --- | --- |
+| `length` | Lists, ranges, text | How many items or characters it has |
+| `stem` | Text, files from `ls` | The file name without its folder and extension: `cat` for `photos/cat.png` |
+| `extension` | Text, files from `ls` | `png` for `photos/cat.png` |
 
 A trailing comma is allowed, which helps when a list spans several lines:
 
