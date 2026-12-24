@@ -1,0 +1,125 @@
+# Configuration for the documentation site.
+#
+# Preview locally:  uvx zensical serve
+# All options:      https://zensical.org/docs/setup/basics/
+
+[project]
+site_name = "fresh"
+site_url = "https://daniprol.github.io/fresh/"
+site_description = "An ergonomic, user-friendly shell written in Rust."
+site_author = "Dani"
+repo_url = "https://github.com/daniprol/fresh"
+repo_name = "daniprol/fresh"
+edit_uri = "edit/main/docs/"
+extra_css = ["stylesheets/extra.css"]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "Install" = "getting-started/install.md" },
+    { "First steps" = "getting-started/first-steps.md" },
+    { "Coming from Bash" = "getting-started/coming-from-bash.md" },
+  ] },
+  { "Guide" = [
+    { "Commands and pipes" = "guide/commands-and-pipes.md" },
+    { "Variables and strings" = "guide/variables-and-strings.md" },
+    { "Environment variables" = "guide/environment-variables.md" },
+    { "Structured data" = "guide/structured-data.md" },
+    { "Control flow" = "guide/control-flow.md" },
+    { "Functions" = "guide/functions.md" },
+    { "Error handling" = "guide/error-handling.md" },
+    { "Redirections and capture" = "guide/redirections-and-capture.md" },
+    { "Converting text to data" = "guide/converting-text-to-data.md" },
+    { "Background and parallel work" = "guide/background-and-parallel.md" },
+  ] },
+  { "Reference" = [
+    { "Built-in commands" = "reference/built-in-commands.md" },
+    { "Types and units" = "reference/types-and-units.md" },
+    { "Operators" = "reference/operators.md" },
+    { "Grammar" = "reference/grammar.md" },
+  ] },
+  { "Internals" = [
+    { "Architecture" = "internals/architecture.md" },
+    { "Design decisions" = "internals/design-decisions.md" },
+  ] },
+  { "Roadmap" = "roadmap.md" },
+]
+
+# --- Look and feel ---
+
+[project.theme]
+language = "en"
+favicon = "images/favicon.svg"
+icon.logo = "lucide/leaf"
+icon.repo = "fontawesome/brands/github"
+features = [
+  "content.action.edit",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+# A page with `status: planned` in its front matter gets a marker in the
+# sidebar. Remove that line, and the note at the top of the page, once the
+# feature ships.
+[project.extra.status]
+planned = "Planned, not available yet"
+
+# --- Markdown features ---
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+def_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+
+# No highlighter knows fresh yet, and JavaScript's comes closest. Mark code
+# blocks as `fresh`, so a real one can replace it here without editing pages.
+[project.markdown_extensions.pymdownx.highlight]
+pygments_lang_class = true
+extend_pygments_lang = [{ name = "fresh", lang = "js" }]
