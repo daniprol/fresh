@@ -3,9 +3,11 @@
 use rustyline::completion::Pair;
 
 use super::programs::{commands_starting_with, expand_home, is_program};
+use crate::ast::Word;
 use crate::env::Environment;
-use crate::error::ErrorKind;
-use crate::lexer::{Lexer, SPECIAL_CHARACTERS, Token};
+use crate::error::{Error, ErrorKind};
+use crate::lexer::SPECIAL_CHARACTERS;
+use crate::parser;
 
 /// The word right before the cursor, which may be empty or unfinished.
 #[derive(Debug, PartialEq)]
@@ -50,61 +52,43 @@ pub fn complete(code: &str, environment: &Environment) -> (usize, Vec<Pair>) {
 
 /// Finds the word to complete, or `None` in a comment or in code with an error.
 fn word_before_cursor(code: &str) -> Option<WordBeforeCursor> {
-    // Close an open quote, so the lexer can read the word inside it.
+    // Close an open quote, so the parser can read the word inside it.
     let mut finished_code = code.to_string();
     let open_quote = open_quote(code);
     finished_code.extend(open_quote);
 
-    let mut lexer = Lexer::new(&finished_code);
-    let mut command = None;
-    loop {
-        let previous_end = lexer.position();
-        let start = finished_code.len() - lexer.upcoming_code().ok()?.len();
-        match lexer.next_command_token().ok()? {
-            Token::Word(word) => {
-                let text = word.text();
-                if lexer.position() == finished_code.len() {
-                    // In `--name="my fi` the quote doesn't surround the whole word.
-                    let open_quote = open_quote.filter(|&quote| code[start..].starts_with(quote));
-                    return Some(WordBeforeCursor {
-                        start,
-                        text,
-                        open_quote,
-                        command,
-                    });
-                }
-                // Only the first word of a command is its name.
-                command.get_or_insert(text);
-            }
-            Token::Pipe(_) | Token::Semicolon | Token::Newline => command = None,
-            Token::EndOfCode => {
-                let is_comment = !code[previous_end..].trim().is_empty();
-                // After a space, a new word starts at the cursor.
-                return (!is_comment).then(|| WordBeforeCursor {
-                    start,
-                    text: String::new(),
-                    open_quote: None,
-                    command,
-                });
-            }
-        }
+    let last = parser::last_word(&finished_code)?;
+    let span = last.word.span;
+    let command = last.command.as_ref();
+    if span.end == finished_code.len() {
+        // In `--name="my fi` the quote doesn't surround the whole word.
+        let open_quote = open_quote.filter(|&quote| code[span.start..].starts_with(quote));
+        return Some(WordBeforeCursor {
+            start: span.start,
+            text: last.word.text()?,
+            open_quote,
+            command: command.and_then(Word::text),
+        });
     }
+    // After a space, a new word starts at the cursor. After anything else, like
+    // a comment or a `;`, there is nothing to complete yet.
+    let is_new_argument = code[span.end..].chars().all(|character| character == ' ');
+    is_new_argument.then(|| WordBeforeCursor {
+        start: code.len(),
+        text: String::new(),
+        open_quote: None,
+        command: command.unwrap_or(&last.word).text(),
+    })
 }
 
 /// The quote that is still open at the end of the code.
 fn open_quote(code: &str) -> Option<char> {
-    let mut lexer = Lexer::new(code);
-    loop {
-        match lexer.next_command_token() {
-            Ok(Token::EndOfCode) => return None,
-            Ok(_) => {}
-            Err(error) => {
-                return match error.kind {
-                    ErrorKind::UnclosedQuote(quote) => Some(quote),
-                    _ => None,
-                };
-            }
-        }
+    match parser::parse(code) {
+        Err(Error {
+            kind: ErrorKind::UnclosedQuote(quote),
+            ..
+        }) => Some(quote),
+        _ => None,
     }
 }
 

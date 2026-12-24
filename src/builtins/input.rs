@@ -32,6 +32,7 @@ pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize)
         Some(PipelineData::Value(value)) => {
             let mut items = match value {
                 Value::List(items) => items,
+                Value::Range { start, end } => (start..=end).take(count).map(Value::Int).collect(),
                 Value::Null => Vec::new(),
                 Value::String(text) => text.lines().map(|line| Value::String(line.to_string())).collect(),
                 other => {
@@ -64,6 +65,17 @@ pub fn read_text(command: &str, input: Option<PipelineData>) -> Result<String, E
                 .read_to_end(&mut bytes)
                 .map_err(|error| cannot_read(command, &error))?;
             Ok(lossy_text(&bytes))
+        }
+    }
+}
+
+/// The input as one value. The output of a program becomes text.
+pub fn into_value(input: PipelineData) -> Result<Value, ErrorKind> {
+    match input {
+        PipelineData::Value(value) => Ok(value),
+        PipelineData::ByteStream(_) => {
+            let text = read_text("|", Some(input))?;
+            Ok(Value::String(text.trim_end_matches(['\r', '\n']).to_string()))
         }
     }
 }

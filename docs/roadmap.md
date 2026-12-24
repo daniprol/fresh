@@ -9,7 +9,7 @@ fresh is built in four phases. Each one ends with something you can use.
 | Phase | What it adds | Status |
 | --- | --- | --- |
 | 1. Core shell | Run programs and connect them | Available |
-| 2. Values and data | Variables, tables, `filter` and `map` | Partly available |
+| 2. Values and data | Variables, tables, `filter` and `map` | Available |
 | 3. Scripting | `if`, `for`, `fn`, `try`, redirections, converters | Partly available |
 | 4. Interactive polish | Highlighting, suggestions, completion | Partly available |
 
@@ -34,13 +34,13 @@ Read more: [Commands and pipes](guide/commands-and-pipes.md)
 
 ## Phase 2: values and data
 
-Built-in commands start to pass real values to each other instead of text:
+Built-in commands pass real values to each other instead of text:
 
 - [Variables and strings](guide/variables-and-strings.md) with `${...}`
 - [Environment variables](guide/environment-variables.md) under `env`
 - [Sizes and durations](reference/types-and-units.md) such as `50mb` and `2s`
-- [Tables](guide/structured-data.md) from `ls` and `open`, with `sort`, `first` and `last` (**available**), and with
-  `filter`, `map` and `sort-by`
+- [Tables](guide/structured-data.md) from `ls` and `open`, with `sort`, `first`, `filter`, `map`
+  and `sort-by`
 
 ```fresh
 ls | filter(f => f.size > 1mb) | sort-by(size)

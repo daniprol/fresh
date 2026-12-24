@@ -23,7 +23,7 @@ use rustyline::history::DefaultHistory;
 use rustyline::{CompletionType, Config, Editor};
 
 use self::line_helper::LineHelper;
-use crate::env::Environment;
+use crate::shell::Shell;
 use crate::{eval, parser, report};
 
 /// The file in the home folder that remembers the lines you typed.
@@ -33,7 +33,7 @@ const HISTORY_FILE: &str = ".fresh_history";
 const CTRL_C_EXIT_CODE: i32 = 130;
 
 /// Runs the interactive shell until `exit` or Ctrl+D.
-pub fn run(environment: &mut Environment) -> rustyline::Result<()> {
+pub fn run(shell: &mut Shell) -> rustyline::Result<()> {
     // Tab completes as far as it can, and then lists what is possible.
     let config = Config::builder()
         .completion_type(CompletionType::List)
@@ -41,7 +41,7 @@ pub fn run(environment: &mut Environment) -> rustyline::Result<()> {
         .build();
     let mut editor: Editor<LineHelper, DefaultHistory> = Editor::with_config(config)?;
 
-    let history_path = environment.home_folder().map(|home| home.join(HISTORY_FILE));
+    let history_path = shell.environment.home_folder().map(|home| home.join(HISTORY_FILE));
     if let Some(path) = &history_path {
         // It fails the first time, when the file doesn't exist yet.
         let _ = editor.load_history(path);
@@ -49,9 +49,9 @@ pub fn run(environment: &mut Environment) -> rustyline::Result<()> {
 
     let mut last_exit_code = 0;
     loop {
-        // A new copy each time, because the last line may have changed `PATH`.
-        editor.set_helper(Some(LineHelper::new(environment.clone())));
-        let line = match editor.readline(&prompt::prompt(environment, last_exit_code)) {
+        // A new copy each time, because the last line may have changed something.
+        editor.set_helper(Some(LineHelper::new(shell.clone())));
+        let line = match editor.readline(&prompt::prompt(&shell.environment, last_exit_code)) {
             Ok(line) => line,
             // Ctrl+C drops the line and starts a new one.
             Err(ReadlineError::Interrupted) => continue,
@@ -69,13 +69,13 @@ pub fn run(environment: &mut Environment) -> rustyline::Result<()> {
             // shell. Not being able to save it is no reason to stop working.
             let _ = editor.append_history(path);
         }
-        last_exit_code = run_line(&line, environment);
+        last_exit_code = run_line(&line, shell);
     }
 }
 
 /// Runs one line and returns its exit code.
-fn run_line(line: &str, environment: &mut Environment) -> i32 {
-    let result = parser::parse(line).and_then(|program| eval::run_program(&program, environment));
+fn run_line(line: &str, shell: &mut Shell) -> i32 {
+    let result = parser::parse(line).and_then(|program| eval::run_program(&program, shell));
     let Err(error) = result else {
         return 0;
     };

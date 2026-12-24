@@ -11,14 +11,14 @@ use rustyline::{Context, Helper, Hinter};
 use super::colors::{GRAY, paint};
 use super::complete::complete;
 use super::highlight::highlight;
-use crate::env::Environment;
 use crate::parser;
+use crate::shell::Shell;
 
 /// Each `impl` below is one feature of the editor. The two `derive`s write the
 /// ones that need no code of ours.
 #[derive(Helper, Hinter)]
 pub struct LineHelper {
-    environment: Environment,
+    shell: Shell,
     /// Suggests the end of the last line in the history that starts like this
     /// one. The right arrow key accepts it.
     #[rustyline(Hinter)]
@@ -26,9 +26,9 @@ pub struct LineHelper {
 }
 
 impl LineHelper {
-    pub fn new(environment: Environment) -> LineHelper {
+    pub fn new(shell: Shell) -> LineHelper {
         LineHelper {
-            environment,
+            shell,
             history_hinter: HistoryHinter::new(),
         }
     }
@@ -37,7 +37,7 @@ impl LineHelper {
 /// Colors the line. A `Cow` is text that is either borrowed or, like here, new.
 impl Highlighter for LineHelper {
     fn highlight<'line>(&self, line: &'line str, _cursor: usize) -> Cow<'line, str> {
-        Cow::Owned(highlight(line, &self.environment))
+        Cow::Owned(highlight(line, &self.shell))
     }
 
     fn highlight_hint<'hint>(&self, hint: &'hint str) -> Cow<'hint, str> {
@@ -57,7 +57,7 @@ impl Completer for LineHelper {
 
     fn complete(&self, line: &str, cursor: usize, _: &Context<'_>) -> rustyline::Result<(usize, Vec<Pair>)> {
         // What is after the cursor stays as it is.
-        Ok(complete(&line[..cursor], &self.environment))
+        Ok(complete(&line[..cursor], &self.shell.environment))
     }
 }
 

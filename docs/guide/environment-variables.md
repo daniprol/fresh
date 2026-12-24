@@ -1,13 +1,8 @@
 ---
-status: planned
 description: Read, set and scope environment variables in fresh with the env namespace and with blocks.
 ---
 
 # Environment variables
-
-!!! planned "Planned for phase 2"
-
-    This page describes the design. The feature is not available yet.
 
 ```fresh
 env.NODE_ENV = "production"
@@ -27,6 +22,8 @@ ls $env.HOME
 echo "Your home folder is ${env.HOME}"
 is_production = env.NODE_ENV == "production"
 ```
+
+A variable that isn't set is `null`, so you can check it with `env.EDITOR == null`.
 
 If you are not sure which form to use, see
 [command mode and expression mode](variables-and-strings.md#command-mode-and-expression-mode).
@@ -55,14 +52,18 @@ the programs you start. In fresh, the name shows the difference:
 | `port = "3000"` | Your fresh code |
 | `env.PORT = "3000"` | Your fresh code and the programs you start |
 
-The value can be any expression that gives a string, so you can build on the current value. On Linux and
-macOS, this adds a folder to the front of `PATH`:
+The value can be any expression. Environment variables are always text, so `env.PORT = 3000` stores `"3000"`. You
+can build on the current value. On Linux and macOS, this adds a folder to the front of `PATH`:
 
 ```fresh
 env.PATH = "${env.HOME}/bin:${env.PATH}"
 ```
 
 ## Set variables for one block
+
+!!! planned "Planned for phase 3"
+
+    `with` is not available yet. The rest of this page works today.
 
 Use `with` when only a few commands need a setting:
 

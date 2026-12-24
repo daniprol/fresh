@@ -7,13 +7,14 @@
 //! | `main.rs`    | the command line: prompt, script or `-c`                  |
 //! | `repl/`      | the interactive prompt: colors, suggestions, completion   |
 //! | `lexer.rs`   | code to tokens                                            |
-//! | `parser.rs`  | tokens to a syntax tree                                   |
+//! | `parser/`    | tokens to a syntax tree                                   |
 //! | `ast.rs`     | the types of that tree                                    |
-//! | `eval.rs`    | runs the tree                                             |
+//! | `eval/`      | runs the tree                                             |
 //! | `expand.rs`  | `~` and wildcards like `*.log`                            |
 //! | `builtins/`  | the commands inside the shell, like `cd`                  |
 //! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |
 //! | `value.rs`   | the data that goes through pipelines                      |
+//! | `shell.rs`   | what the shell remembers, like variables                  |
 //! | `table.rs`   | shows that data to people                                 |
 //! | `env.rs`     | environment variables                                     |
 //! | `error.rs`   | everything that can go wrong                              |
@@ -30,6 +31,7 @@ mod lexer;
 mod parser;
 mod repl;
 mod report;
+mod shell;
 mod table;
 mod value;
 
@@ -38,7 +40,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::env::Environment;
+use crate::shell::{STACK_SIZE, Shell};
 
 /// An ergonomic, user-friendly shell.
 ///
@@ -58,21 +60,27 @@ struct CommandLine {
 
 fn main() {
     let command_line = CommandLine::parse();
-    std::process::exit(run(command_line));
+    // Only a new thread can choose its stack size, so the whole shell runs in one.
+    let shell = std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(|| run(command_line));
+    // `join` fails if the thread crashed, which has already printed a message.
+    let exit_code = shell.map(|thread| thread.join().unwrap_or(1));
+    std::process::exit(exit_code.expect("the system can start a thread"));
 }
 
 /// Does what the command line asks and returns the exit code.
 fn run(command_line: CommandLine) -> i32 {
-    let mut environment = Environment::from_current_process();
+    let mut shell = Shell::new();
     exec::survive_ctrl_c();
 
     if let Some(code) = command_line.code {
-        return run_source("-c", &code, &mut environment);
+        return run_source("-c", &code, &mut shell);
     }
     if let Some(path) = command_line.script {
         let name = path.display().to_string();
         return match std::fs::read_to_string(&path) {
-            Ok(source) => run_source(&name, &source, &mut environment),
+            Ok(source) => run_source(&name, &source, &mut shell),
             Err(error) => {
                 eprintln!("fresh: can't read {name}: {error}");
                 127
@@ -86,10 +94,10 @@ fn run(command_line: CommandLine) -> i32 {
             eprintln!("fresh: can't read the code: {error}");
             return 1;
         }
-        return run_source("stdin", &source, &mut environment);
+        return run_source("stdin", &source, &mut shell);
     }
 
-    match repl::run(&mut environment) {
+    match repl::run(&mut shell) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("fresh: {error}");
@@ -99,8 +107,8 @@ fn run(command_line: CommandLine) -> i32 {
 }
 
 /// Runs a script and returns its exit code. `name` says where the code comes from.
-fn run_source(name: &str, source: &str, environment: &mut Environment) -> i32 {
-    let result = parser::parse(source).and_then(|program| eval::run_program(&program, environment));
+fn run_source(name: &str, source: &str, shell: &mut Shell) -> i32 {
+    let result = parser::parse(source).and_then(|program| eval::run_program(&program, shell));
     match result {
         Ok(()) => 0,
         Err(error) => {

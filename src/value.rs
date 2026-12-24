@@ -3,10 +3,13 @@
 use std::cmp::Ordering;
 use std::fmt;
 use std::process::ChildStdout;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 
+use crate::ast::FunctionDefinition;
 use crate::builtins::formats::to_json;
+use crate::shell::SharedVariables;
 
 /// Any piece of data in fresh.
 ///
@@ -16,10 +19,6 @@ use crate::builtins::formats::to_json;
 /// There is no variant for tables: a table is a list of objects that have the
 /// same keys, like the rows of a JSON response.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(
-    dead_code,
-    reason = "the structured commands and the expressions will create the others"
-)]
 pub enum Value {
     /// No value, like the result of `cd`.
     Null,
@@ -34,6 +33,23 @@ pub enum Value {
     List(Vec<Value>),
     /// Named values, like a Python `dict`. An `IndexMap` keeps them in the order they were added.
     Object(IndexMap<String, Value>),
+    /// The whole numbers from `start` to `end`, both included: `1..10`.
+    /// It is not a `List`, so that `1..1000000000` doesn't fill the memory.
+    Range {
+        start: i64,
+        end: i64,
+    },
+    /// `file => file.size > 1mb`
+    Function(Function),
+}
+
+/// A function that is ready to be called.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Function {
+    /// `Arc` lets every copy of the function share one definition.
+    pub definition: Arc<FunctionDefinition>,
+    /// The variables of the function that created this one (a "closure").
+    pub captured: SharedVariables,
 }
 
 /// The units of a size, from large to small, and how many bytes each one has.
@@ -50,6 +66,7 @@ impl Value {
     pub fn to_lines(&self) -> String {
         match self {
             Value::Null => String::new(),
+            Value::Range { start, end } => (*start..=*end).map(|number| format!("{number}\n")).collect(),
             Value::List(items) => items.iter().map(Value::to_line).collect(),
             other => other.to_line(),
         }
@@ -73,6 +90,8 @@ impl Value {
             Value::String(_) => "text",
             Value::List(_) => "a list",
             Value::Object(_) => "an object",
+            Value::Range { .. } => "a range",
+            Value::Function(_) => "a function",
         }
     }
 
@@ -148,6 +167,24 @@ impl fmt::Display for Value {
                     .collect();
                 write!(formatter, "{{{}}}", fields.join(", "))
             }
+            Value::Range { start, end } => write!(formatter, "{start}..{end}"),
+            Value::Function(function) => write!(formatter, "{function}"),
+        }
+    }
+}
+
+/// Only the parameters are shown: `f => ...`.
+impl fmt::Display for Function {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self
+            .definition
+            .parameters
+            .iter()
+            .map(|parameter| parameter.name.as_str())
+            .collect();
+        match names.as_slice() {
+            [name] => write!(formatter, "{name} => ..."),
+            names => write!(formatter, "({}) => ...", names.join(", ")),
         }
     }
 }

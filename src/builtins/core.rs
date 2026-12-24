@@ -37,7 +37,7 @@ pub const BUILTINS: &[Builtin] = &[
 /// `cd [folder]`: goes to a folder. Without one it goes home, and `cd -` goes back.
 fn cd(call: BuiltinCall) -> BuiltinResult {
     let arguments = texts(&call.arguments);
-    let environment = call.environment;
+    let environment = &mut call.shell.environment;
     let target = match arguments.as_slice() {
         [] => environment
             .home_folder()

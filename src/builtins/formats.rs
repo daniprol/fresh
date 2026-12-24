@@ -128,6 +128,7 @@ pub fn to_json(value: &Value) -> JsonValue {
             .iter()
             .map(|(name, value)| (name.clone(), to_json(value)))
             .collect(),
+        Value::Range { start, end } => (*start..=*end).collect(),
         other => other.to_string().into(),
     }
 }
