@@ -68,8 +68,8 @@ The output of any program can become data too:
 ```bash
 open Cargo.toml                                    # also JSON, YAML and CSV
 docker ps | detect columns                         # text in columns
-curl -s https://api.github.com/zen | from lines    # or json, csv, yaml, toml
 cat /etc/passwd | parse "{user}:{_}:{uid}:{rest}"  # a template for each line
+curl -s https://api.github.com/repos/daniprol/fresh | from json
 ps aux | detect columns | last 5 | to json         # or csv, yaml
 ```
 
