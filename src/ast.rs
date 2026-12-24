@@ -48,6 +48,19 @@ pub struct Word {
     pub span: Span,
 }
 
+impl Word {
+    /// The word without its quotes, before `~` and wildcards are expanded.
+    pub fn text(&self) -> String {
+        let mut text = String::new();
+        for part in &self.parts {
+            match part {
+                WordPart::Bare(part) | WordPart::Quoted(part) => text.push_str(part),
+            }
+        }
+        text
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WordPart {
     /// Text typed without quotes, where `~` and wildcards like `*` have a meaning.

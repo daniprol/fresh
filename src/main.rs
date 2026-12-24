@@ -5,7 +5,7 @@
 //! | File         | Job                                                       |
 //! |--------------|-----------------------------------------------------------|
 //! | `main.rs`    | the command line: prompt, script or `-c`                  |
-//! | `repl.rs`    | the interactive prompt                                    |
+//! | `repl/`      | the interactive prompt: colors, suggestions, completion   |
 //! | `lexer.rs`   | code to tokens                                            |
 //! | `parser.rs`  | tokens to a syntax tree                                   |
 //! | `ast.rs`     | the types of that tree                                    |
@@ -16,6 +16,7 @@
 //! | `value.rs`   | the data that goes through pipelines                      |
 //! | `env.rs`     | environment variables                                     |
 //! | `error.rs`   | everything that can go wrong                              |
+//! | `report.rs`  | shows an error and its place in the code                  |
 
 mod ast;
 mod builtins;
@@ -27,6 +28,7 @@ mod expand;
 mod lexer;
 mod parser;
 mod repl;
+mod report;
 mod value;
 
 use std::io::{IsTerminal, Read};
@@ -35,7 +37,6 @@ use std::path::PathBuf;
 use clap::Parser;
 
 use crate::env::Environment;
-use crate::error::line_and_column;
 
 /// An ergonomic, user-friendly shell.
 ///
@@ -95,15 +96,13 @@ fn run(command_line: CommandLine) -> i32 {
     }
 }
 
-/// Runs a script and returns its exit code. An error is shown with its place:
-/// `deploy.fresh:3:1: command not found: gti`.
+/// Runs a script and returns its exit code. `name` says where the code comes from.
 fn run_source(name: &str, source: &str, environment: &mut Environment) -> i32 {
     let result = parser::parse(source).and_then(|program| eval::run_program(&program, environment));
     match result {
         Ok(()) => 0,
         Err(error) => {
-            let (line, column) = line_and_column(source, error.span.start);
-            eprintln!("{name}:{line}:{column}: {}", error.kind);
+            report::show_script_error(&error, name, source);
             error.exit_code()
         }
     }

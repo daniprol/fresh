@@ -25,6 +25,22 @@ Then use it like any shell:
 ~/fresh ❯ exit
 ```
 
+The prompt helps while you type:
+
+- **Colors** tell you if a command exists (green) or not (red) before you run it.
+- **Suggestions** from your history appear in gray. Press <kbd>→</kbd> to accept one.
+- <kbd>Tab</kbd> completes commands and files.
+- **Errors** point at the exact spot:
+
+  ```text
+  ~/fresh ❯ ls -la | gerp Cargo
+    × command not found: gerp
+     ╭────
+   1 │ ls -la | gerp Cargo
+     ·          ────
+     ╰────
+  ```
+
 It also runs code and scripts:
 
 ```bash
@@ -37,8 +53,7 @@ fresh deploy.fresh
 - **A failure stops the rest.** `cd build; rm -r *` deletes nothing if there is no `build` folder. You don't need
   `&&` or `set -e`.
 - **A failure anywhere in a pipeline counts**, not only in the last command.
-- **Errors say where they happened**, as in `deploy.fresh:3:1: command not found: gti`, and a script with a syntax
-  error doesn't run at all.
+- **Errors say where they happened**, and a script with a syntax error doesn't run at all.
 - **Quotes are simple.** `'text'` and `r"text"` are taken literally, and `"text"` understands escapes like `\n`.
 
 fresh is not POSIX compatible, on purpose. Your existing scripts still run, because their first line (`#!/bin/bash`)
