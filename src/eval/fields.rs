@@ -87,7 +87,11 @@ fn position_in_list(index: i64, length: usize) -> Result<usize> {
 /// The `stem` or the `extension` of a file name.
 fn part_of_file_name(path: &str, part: &str) -> Value {
     let path = Path::new(path);
-    let text = if part == "stem" { path.file_stem() } else { path.extension() };
+    let text = if part == "stem" {
+        path.file_stem()
+    } else {
+        path.extension()
+    };
     Value::String(text.unwrap_or_default().to_string_lossy().into_owned())
 }
 
@@ -107,7 +111,10 @@ fn missing_field(fields: &IndexMap<String, Value>, name: &str) -> ErrorKind {
 fn wrong_index(value: &Value, index: &Value) -> ErrorKind {
     let message = match value {
         Value::List(_) => format!("an item of a list has a number, not {}: `list[0]`", index.type_name()),
-        Value::Object(_) => format!("a field of an object has a name, not {}: `object[\"name\"]`", index.type_name()),
+        Value::Object(_) => format!(
+            "a field of an object has a name, not {}: `object[\"name\"]`",
+            index.type_name()
+        ),
         other => format!("{} has no items", other.type_name()),
     };
     ErrorKind::Value(message)
@@ -148,7 +155,10 @@ mod tests {
             message(get_item(&Value::List(vec![Value::Null]), &Value::Int(1))),
             "there is no item 1: the list has 1, and the first one is 0"
         );
-        assert_eq!(message(get_field(&Value::Int(1), "size")), "a number has no field `size`");
+        assert_eq!(
+            message(get_field(&Value::Int(1), "size")),
+            "a number has no field `size`"
+        );
     }
 
     #[test]

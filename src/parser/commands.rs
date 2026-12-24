@@ -1,6 +1,6 @@
 //! Parses pipelines and commands: `ls -la | grep "my file"`.
 
-use super::{Highlight, Parser, unexpected};
+use super::{Highlight, Parser, TypedWord, unexpected};
 use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Stage, Word, WordPart};
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{Token, TokenKind, is_name_start, name_length};
@@ -80,12 +80,12 @@ impl Parser<'_> {
 
     /// `name argument argument ...`
     fn parse_command(&mut self) -> Result<Command> {
-        let Some(name) = self.parse_word(Highlight::Command)? else {
+        let Some(name) = self.parse_word(None)? else {
             return Err(unexpected(&self.peek_command_token()?, "a command"));
         };
         let mut span = name.span;
         let mut arguments = Vec::new();
-        while let Some(argument) = self.parse_word(Highlight::Argument)? {
+        while let Some(argument) = self.parse_word(Some(&name))? {
             span.end = argument.span.end;
             arguments.push(argument);
         }
@@ -93,7 +93,12 @@ impl Parser<'_> {
     }
 
     /// The next word of a command, or `None` if something else comes next.
-    fn parse_word(&mut self, highlight: Highlight) -> Result<Option<Word>> {
+    /// `command` is the name of that command, unless this word is the name.
+    fn parse_word(&mut self, command: Option<&Word>) -> Result<Option<Word>> {
+        let highlight = match command {
+            Some(_) => Highlight::Argument,
+            None => Highlight::Command,
+        };
         let mut span = self.peek_command_token()?.span;
         let mut parts = Vec::new();
         loop {
@@ -111,7 +116,12 @@ impl Parser<'_> {
         if parts.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Word { parts, span }))
+        let word = Word { parts, span };
+        self.last_word = Some(TypedWord {
+            word: word.clone(),
+            command: command.cloned(),
+        });
+        Ok(Some(word))
     }
 
     /// Reads the part of a word that starts with `token`, or gives `None` if a
@@ -159,7 +169,12 @@ impl Parser<'_> {
         };
         loop {
             let target = Box::new(expression.clone());
-            let kind = if self.lexer.rest().strip_prefix('.').is_some_and(|name| name.starts_with(is_name_start)) {
+            let kind = if self
+                .lexer
+                .rest()
+                .strip_prefix('.')
+                .is_some_and(|name| name.starts_with(is_name_start))
+            {
                 self.expect(".")?;
                 let (name, name_span) = self.expect_name("the name of a field")?;
                 self.add_highlight(name_span, Highlight::Field);
@@ -216,4 +231,96 @@ fn starts_with_call(code: &str) -> bool {
         rest = &after_point[length..];
     }
     rest.starts_with('(')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::Statement;
+    use crate::parser::parse;
+
+    /// The words of each command, for code with a single pipeline of commands.
+    fn commands(source: &str) -> Vec<Vec<String>> {
+        let mut commands = Vec::new();
+        for stage in stages(source) {
+            let Stage::Command(command) = stage else {
+                panic!("not a command: {stage:?}");
+            };
+            let words = std::iter::once(&command.name).chain(&command.arguments);
+            commands.push(words.map(|word| word.text().unwrap()).collect());
+        }
+        commands
+    }
+
+    fn stages(source: &str) -> Vec<Stage> {
+        match parse(source).unwrap().statements.remove(0) {
+            Statement::Pipeline(pipeline) => pipeline.stages,
+            other => panic!("not a pipeline: {other:?}"),
+        }
+    }
+
+    fn error(source: &str) -> ErrorKind {
+        parse(source).unwrap_err().kind
+    }
+
+    #[test]
+    fn parses_pipelines() {
+        assert_eq!(
+            commands("ls -la | grep Cargo"),
+            [vec!["ls", "-la"], vec!["grep", "Cargo"]]
+        );
+        assert_eq!(commands("ls|wc"), [["ls"], ["wc"]]);
+        assert_eq!(commands("ls |\n\n  wc -l"), [vec!["ls"], vec!["wc", "-l"]]);
+    }
+
+    #[test]
+    fn joins_the_parts_of_a_word() {
+        assert_eq!(
+            commands(r#"x --name="my file".txt """#),
+            [["x", "--name=my file.txt", ""]]
+        );
+        assert_eq!(commands(r"cd My\ Files"), [["cd", "My Files"]]);
+    }
+
+    #[test]
+    fn a_command_knows_where_it_is() {
+        let source = "grep \"a b\" file | wc";
+        let Stage::Command(command) = &stages(source)[0] else {
+            panic!("not a command");
+        };
+        assert_eq!(&source[command.span.start..command.span.end], "grep \"a b\" file");
+    }
+
+    #[test]
+    fn tells_calls_and_commands_apart() {
+        for source in [
+            "first(3)",
+            "sort-by(size)",
+            "server.kill()",
+            "(1 + 2)",
+            "$files",
+            "${a.b}",
+        ] {
+            assert!(matches!(stages(source)[0], Stage::Expression(_)), "for {source:?}");
+        }
+        for source in [
+            "first 3",
+            "sort-by size",
+            "./first",
+            "$editor file",
+            "\"$HOME\"",
+            "${a}/run.sh",
+        ] {
+            assert!(matches!(stages(source)[0], Stage::Command(_)), "for {source:?}");
+        }
+    }
+
+    #[test]
+    fn reports_missing_commands_around_a_pipe() {
+        assert_eq!(error("| wc"), ErrorKind::NothingBeforePipe);
+        assert_eq!(error("ls |"), ErrorKind::NothingAfterPipe);
+        assert_eq!(error("ls | ; wc"), ErrorKind::NothingAfterPipe);
+        assert_eq!(error("ls | | wc"), ErrorKind::NothingAfterPipe);
+        assert_eq!(error("echo a (b)"), ErrorKind::ParenthesisInCommand);
+    }
 }

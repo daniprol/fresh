@@ -8,17 +8,17 @@
 //! | `mod.rs`         | statements, and the helpers all files use      |
 //! | `commands.rs`    | pipelines, commands and their words            |
 //! | `expressions.rs` | `a + b`, `[1, 2]`, `"Hello ${name}"`, `x => x` |
-//! | `highlight.rs`   | which piece of the code is what, for colors    |
+//! | `typing.rs`      | what the prompt asks while someone types       |
 
 mod commands;
 mod expressions;
-mod highlight;
+mod typing;
 
 use crate::ast::{AssignmentTarget, Program, Statement, Step};
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::{Lexer, Token, TokenKind};
 
-pub use highlight::{Highlight, highlight};
+pub use typing::{Highlight, TypedWord, highlight, last_word};
 
 /// Words that belong to the language, so they can't be the name of a variable.
 const RESERVED_WORDS: &[&str] = &[
@@ -38,6 +38,8 @@ struct Parser<'source> {
     inside_brackets: bool,
     /// What each piece of the code read so far is.
     highlights: Vec<(Span, Highlight)>,
+    /// The last word of a command that was read.
+    last_word: Option<TypedWord>,
 }
 
 impl<'source> Parser<'source> {
@@ -46,6 +48,7 @@ impl<'source> Parser<'source> {
             lexer: Lexer::new(source),
             inside_brackets: false,
             highlights: Vec::new(),
+            last_word: None,
         }
     }
 
@@ -252,4 +255,41 @@ fn statement_not_supported_yet(code: &str) -> Option<(&'static str, usize)> {
         _ => return None,
     };
     Some((construct, first_word.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn statements(source: &str) -> Vec<Statement> {
+        parse(source).unwrap().statements
+    }
+
+    #[test]
+    fn newlines_and_semicolons_separate_statements() {
+        assert_eq!(statements("cd src\nls").len(), 2);
+        assert_eq!(statements("cd src; ls;").len(), 2);
+        assert_eq!(statements("\n# go there\ncd src # now\n\n;ls\n").len(), 2);
+        assert!(statements("  \n # nothing").is_empty());
+    }
+
+    #[test]
+    fn tells_assignments_and_commands_apart() {
+        for source in ["x = 5", "x=5", "env.MODE = \"test\"", "items[0].name = 1"] {
+            let statement = &statements(source)[0];
+            assert!(matches!(statement, Statement::Assignment { .. }), "for {source:?}");
+        }
+        for source in ["echo x = 5", "dd if=disk.img", "x == 5", "format disk", "./x = 5"] {
+            let statement = &statements(source)[0];
+            assert!(matches!(statement, Statement::Pipeline(_)), "for {source:?}");
+        }
+    }
+
+    #[test]
+    fn knows_when_code_is_unfinished() {
+        for source in ["ls |", "echo \"open", "echo 'open", "git \\", "ls |\n"] {
+            assert!(parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");
+        }
+        assert!(!parse("| ls").unwrap_err().is_unfinished_code());
+    }
 }

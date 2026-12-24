@@ -15,13 +15,13 @@ use crate::error::{Error, ErrorKind, Result, Span};
 use crate::value::{Value, parse_number};
 
 /// Characters that need a `\` (or quotes) to be used as plain text in a word.
-const SPECIAL_CHARACTERS: &str = "|;&\"'$(){}<>#*?[]~\\";
+pub const SPECIAL_CHARACTERS: &str = "|;&\"'$(){}<>#*?[]~\\";
 
 /// The operators and punctuation of expressions. The longer ones come first, so
 /// that `==` isn't read as two `=`.
 const EXPRESSION_SYMBOLS: &[&str] = &[
-    "=>", "==", "!=", "<=", ">=", "..", "$(", "(", ")", "[", "]", "{", "}", ",", ":", ";", ".", "|", "\"", "<", ">", "=",
-    "+", "-", "*", "/", "%",
+    "=>", "==", "!=", "<=", ">=", "..", "$(", "(", ")", "[", "]", "{", "}", ",", ":", ";", ".", "|", "\"", "<", ">",
+    "=", "+", "-", "*", "/", "%",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,7 +340,10 @@ impl<'source> Lexer<'source> {
             return Err(self.bash_only("!", "write `not`"));
         }
         if starts_with_variable(rest) || rest.starts_with("${") {
-            return Err(self.bash_only("$", "it marks variables in commands. In expressions, write only the name"));
+            return Err(self.bash_only(
+                "$",
+                "it marks variables in commands. In expressions, write only the name",
+            ));
         }
         Ok(())
     }
@@ -401,7 +404,8 @@ pub fn name_length(code: &str) -> usize {
 
 /// `$name`. A `$` before anything else is plain text, as in `grep end$`.
 fn starts_with_variable(code: &str) -> bool {
-    code.strip_prefix('$').is_some_and(|name| name.starts_with(is_name_start))
+    code.strip_prefix('$')
+        .is_some_and(|name| name.starts_with(is_name_start))
 }
 
 /// A `\` before a space or a special character makes it plain text. Before any
@@ -459,38 +463,50 @@ fn construct_not_supported_yet(code: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use super::TokenKind::*;
     use super::*;
 
-    /// The parts of every word in `source`.
-    fn words(source: &str) -> Vec<Vec<WordPart>> {
+    /// All the tokens of a command, without the end of the code.
+    fn command(source: &str) -> Vec<TokenKind> {
+        all_tokens(source, |lexer| lexer.next_command_token()).unwrap()
+    }
+
+    /// All the tokens of an expression, without the end of the code.
+    fn expression(source: &str) -> Vec<TokenKind> {
+        all_tokens(source, |lexer| lexer.next_expression_token()).unwrap()
+    }
+
+    fn all_tokens(source: &str, next_token: fn(&mut Lexer) -> Result<Token>) -> Result<Vec<TokenKind>> {
         let mut lexer = Lexer::new(source);
-        let mut words = Vec::new();
+        let mut tokens = Vec::new();
         loop {
-            match lexer.next_command_token().unwrap() {
-                Token::Word(word) => words.push(word.parts),
-                Token::EndOfCode => return words,
-                _ => {}
+            match next_token(&mut lexer)?.kind {
+                EndOfCode => return Ok(tokens),
+                kind => tokens.push(kind),
             }
         }
     }
 
-    fn first_error(source: &str) -> ErrorKind {
-        let mut lexer = Lexer::new(source);
-        loop {
-            match lexer.next_command_token() {
-                Err(error) => return error.kind,
-                Ok(Token::EndOfCode) => panic!("no error in {source:?}"),
-                Ok(_) => {}
-            }
-        }
+    fn command_error(source: &str) -> ErrorKind {
+        all_tokens(source, |lexer| lexer.next_command_token()).unwrap_err().kind
     }
 
-    fn bare(text: &str) -> WordPart {
-        WordPart::Bare(text.to_string())
+    fn expression_error(source: &str) -> ErrorKind {
+        all_tokens(source, |lexer| lexer.next_expression_token())
+            .unwrap_err()
+            .kind
     }
 
-    fn quoted(text: &str) -> WordPart {
-        WordPart::Quoted(text.to_string())
+    fn bare(text: &str) -> TokenKind {
+        Bare(text.to_string())
+    }
+
+    fn quoted(text: &str) -> TokenKind {
+        Quoted(text.to_string())
+    }
+
+    fn name(text: &str) -> TokenKind {
+        Name(text.to_string())
     }
 
     #[test]
@@ -511,64 +527,116 @@ mod tests {
             r"C:\Users",
             "año",
         ] {
-            assert_eq!(words(word), [[bare(word)]], "for {word:?}");
+            assert_eq!(command(word), [bare(word)], "for {word:?}");
         }
+    }
+
+    #[test]
+    fn reads_the_same_text_in_two_ways() {
+        assert_eq!(command("a-b"), [bare("a-b")]);
+        assert_eq!(expression("a-b"), [name("a"), Symbol("-"), name("b")]);
     }
 
     #[test]
     fn reads_quotes() {
-        assert_eq!(words(r#""my file""#), [[quoted("my file")]]);
-        assert_eq!(words(r#""a \"b\"\n""#), [[quoted("a \"b\"\n")]]);
-        assert_eq!(words(r"'no $escapes \n'"), [[quoted(r"no $escapes \n")]]);
-        assert_eq!(words(r#"r"\d+\.\d+""#), [[quoted(r"\d+\.\d+")]]);
-        assert_eq!(words(r#""""#), [[quoted("")]]);
-        assert_eq!(
-            words(r#"--name="my file".txt"#),
-            [[bare("--name="), quoted("my file"), bare(".txt")]]
-        );
+        assert_eq!(command(r"'no $escapes \n'"), [quoted(r"no $escapes \n")]);
+        assert_eq!(command(r#"r"\d+\.\d+""#), [quoted(r"\d+\.\d+")]);
+        assert_eq!(expression(r#"r"\d+""#), [quoted(r"\d+")]);
+        assert_eq!(command("a'b c'd"), [bare("a"), quoted("b c"), bare("d")]);
+    }
+
+    #[test]
+    fn reads_the_inside_of_text() {
+        let mut lexer = Lexer::new(r#"a \"b\"\n${name}""#);
+        assert_eq!(lexer.next_text_token().unwrap().kind, quoted("a \"b\"\n"));
+        assert_eq!(lexer.next_text_token().unwrap().kind, Symbol("${"));
+        assert_eq!(lexer.next_expression_token().unwrap().kind, name("name"));
+        assert_eq!(lexer.next_expression_token().unwrap().kind, Symbol("}"));
+        assert_eq!(lexer.next_text_token().unwrap().kind, Symbol("\""));
+
+        let unknown_escape = Lexer::new(r"\d").next_text_token().unwrap_err();
+        assert_eq!(unknown_escape.kind, ErrorKind::UnknownEscape('d'));
     }
 
     #[test]
     fn a_backslash_protects_special_characters() {
-        assert_eq!(words(r"My\ Files"), [[bare("My"), quoted(" "), bare("Files")]]);
-        assert_eq!(words(r"\*.log"), [[quoted("*"), bare(".log")]]);
-        assert_eq!(words("git \\\n status"), [[bare("git")], [bare("status")]]);
-        assert_eq!(words("git\\\r\nstatus"), [[bare("git")], [bare("status")]]);
+        assert_eq!(command(r"My\ Files"), [bare("My"), quoted(" "), bare("Files")]);
+        assert_eq!(command(r"\*.log"), [quoted("*"), bare(".log")]);
+        assert_eq!(command("git \\\n status"), [bare("git"), bare("status")]);
+        assert_eq!(command("git\\\r\nstatus"), [bare("git"), bare("status")]);
+    }
+
+    #[test]
+    fn finds_variables_in_commands() {
+        assert_eq!(command("a$b"), [bare("a"), Symbol("$"), bare("b")]);
+        assert_eq!(command("${"), [Symbol("${")]);
+        assert_eq!(command("$5 $"), [bare("$5"), bare("$")]);
     }
 
     #[test]
     fn skips_comments() {
-        let source = "#!/usr/bin/env fresh\ngit status # why\n// also a comment\nissue#12";
-        assert_eq!(words(source), [[bare("git")], [bare("status")], [bare("issue#12")]]);
+        let source = "#!/usr/bin/env fresh\ngit # why\n// also a comment\nissue#12 'a'#b";
+        let expected = [
+            Newline,
+            bare("git"),
+            Newline,
+            Newline,
+            bare("issue#12"),
+            quoted("a"),
+            bare("#b"),
+        ];
+        assert_eq!(command(source), expected);
     }
 
     #[test]
-    fn explains_what_is_not_supported() {
-        assert_eq!(first_error("ls > out"), ErrorKind::NotSupportedYet("redirections are"));
-        assert_eq!(first_error("ls 2>&1"), ErrorKind::NotSupportedYet("redirections are"));
-        assert_eq!(first_error("echo $name"), ErrorKind::NotSupportedYet("variables are"));
-        assert_eq!(first_error("echo $(date)"), ErrorKind::NotSupportedYet("`$(...)` is"));
+    fn reads_numbers() {
+        assert_eq!(expression("5"), [Number(Value::Int(5))]);
+        assert_eq!(expression("1.5kb"), [Number(Value::Size(1536))]);
         assert_eq!(
-            first_error("filter(f => f)"),
-            ErrorKind::NotSupportedYet("function calls are")
+            expression("1..10"),
+            [Number(Value::Int(1)), Symbol(".."), Number(Value::Int(10))]
         );
+        assert_eq!(expression_error("5x"), ErrorKind::BadNumber("5x".to_string()));
+    }
+
+    #[test]
+    fn reads_the_longest_operator() {
         assert_eq!(
-            first_error("spawn { ls }"),
-            ErrorKind::NotSupportedYet("`{ ... }` blocks are")
+            expression("a==b=>c<=d=e"),
+            [
+                name("a"),
+                Symbol("=="),
+                name("b"),
+                Symbol("=>"),
+                name("c"),
+                Symbol("<="),
+                name("d"),
+                Symbol("="),
+                name("e"),
+            ]
         );
-        for (source, expected) in [("a && b", "&&"), ("a || b", "||"), ("server &", "&")] {
-            match first_error(source) {
+    }
+
+    #[test]
+    fn explains_operators_of_other_languages() {
+        for (source, expected) in [("a && b", "&&"), ("a || b", "||"), ("server &", "&"), ("a&&b", "&&")] {
+            match command_error(source) {
                 ErrorKind::BashOnly { operator, .. } => assert_eq!(operator, expected),
                 other => panic!("unexpected error for {source:?}: {other:?}"),
             }
         }
+        for (source, expected) in [("a && b", "&&"), ("a || b", "||"), ("!a", "!"), ("$a", "$")] {
+            match expression_error(source) {
+                ErrorKind::BashOnly { operator, .. } => assert_eq!(operator, expected),
+                other => panic!("unexpected error for {source:?}: {other:?}"),
+            }
+        }
+        assert_eq!(expression_error("a ? b"), ErrorKind::UnexpectedCharacter('?'));
     }
 
     #[test]
-    fn reports_bad_quotes() {
-        assert_eq!(first_error("echo \"open"), ErrorKind::UnclosedQuote('"'));
-        assert_eq!(first_error("echo 'open"), ErrorKind::UnclosedQuote('\''));
-        assert_eq!(first_error(r#"echo "\d""#), ErrorKind::UnknownEscape('d'));
-        assert_eq!(first_error("echo \\"), ErrorKind::NothingAfterBackslash);
+    fn reports_unfinished_code() {
+        assert_eq!(command_error("echo 'open"), ErrorKind::UnclosedQuote('\''));
+        assert_eq!(command_error("echo \\"), ErrorKind::NothingAfterBackslash);
     }
 }

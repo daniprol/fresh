@@ -1,11 +1,10 @@
 //! The commands that call a function for each item of a list: `filter`, `map`,
 //! `sort-by` and `parallel`.
 
-use std::cmp::Ordering;
-
 use rayon::prelude::*;
 
 use super::input::read_list;
+use super::lists::{check_can_sort, sort_order};
 use super::{Builtin, BuiltinCall, BuiltinResult};
 use crate::error::ErrorKind;
 use crate::eval::call_function;
@@ -103,19 +102,9 @@ fn sort_by(call: BuiltinCall) -> BuiltinResult {
         items_with_keys.push((key, item));
     }
 
-    // Sorting can't stop halfway, so the first problem is kept for later.
-    let mut problem = None;
-    items_with_keys.sort_by(|(left, _), (right, _)| {
-        left.compare(right).unwrap_or_else(|| {
-            let message = format!("sort-by: can't compare {} with {}", left.type_name(), right.type_name());
-            problem.get_or_insert(ErrorKind::Builtin(message));
-            Ordering::Equal
-        })
-    });
-    match problem {
-        Some(problem) => Err(problem),
-        None => Ok(Value::List(items_with_keys.into_iter().map(|(_, item)| item).collect())),
-    }
+    check_can_sort("sort-by", items_with_keys.iter().map(|(key, _)| key))?;
+    items_with_keys.sort_by(|(left, _), (right, _)| sort_order(left, right));
+    Ok(Value::List(items_with_keys.into_iter().map(|(_, item)| item).collect()))
 }
 
 /// The only argument of these commands, or an error with an example of how to use them.

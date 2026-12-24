@@ -2,8 +2,8 @@
 
 An ergonomic, user-friendly shell written in Rust. Commands work the way you know from bash, without its traps.
 
-> **Early days.** The core shell works: you can move around, run programs and connect them with pipes. Variables,
-> structured data (`ls | filter(f => f.size > 1mb)`), `if`/`for`/`fn` and redirections (`>`) come next.
+> **Early days.** You can move around, run programs, connect them with pipes and work with structured data. Variables,
+> functions (`ls | filter(f => f.size > 1mb)`), `if`/`for`/`fn` and redirections (`>`) come next.
 
 ## Quickstart
 
@@ -25,6 +25,22 @@ Then use it like any shell:
 ~/fresh ❯ exit
 ```
 
+The prompt helps while you type:
+
+- **Colors** tell you if a command exists (green) or not (red) before you run it.
+- **Suggestions** from your history appear in gray. Press <kbd>→</kbd> to accept one.
+- <kbd>Tab</kbd> completes commands and files.
+- **Errors** point at the exact spot:
+
+  ```text
+  ~/fresh ❯ ls -la | gerp Cargo
+    × command not found: gerp
+     ╭────
+   1 │ ls -la | gerp Cargo
+     ·          ────
+     ╰────
+  ```
+
 It also runs code and scripts:
 
 ```bash
@@ -32,13 +48,39 @@ fresh -c "git status"
 fresh deploy.fresh
 ```
 
+## Structured data
+
+`ls` and `open` give data, not text. It shows as a table:
+
+```text
+~/fresh ❯ ls src/builtins | first 3
+╭────────────┬─────────────────────────┬──────┬───────┬─────────────────────╮
+│ name       │ path                    │ type │ size  │ modified            │
+├────────────┼─────────────────────────┼──────┼───────┼─────────────────────┤
+│ core.rs    │ src/builtins/core.rs    │ file │ 5.1kb │ 2026-12-24 18:30:00 │
+│ files.rs   │ src/builtins/files.rs   │ file │ 4.8kb │ 2026-12-24 18:30:00 │
+│ formats.rs │ src/builtins/formats.rs │ file │  12kb │ 2026-12-24 18:30:00 │
+╰────────────┴─────────────────────────┴──────┴───────┴─────────────────────╯
+```
+
+The output of any program can become data too:
+
+```bash
+open Cargo.toml                                    # also JSON, YAML and CSV
+docker ps | detect columns                         # text in columns
+cat /etc/passwd | parse "{user}:{_}:{uid}:{rest}"  # a template for each line
+curl -s https://api.github.com/repos/daniprol/fresh | from json
+ps aux | detect columns | last 5 | to json         # or csv, yaml
+```
+
+With a flag, `ls -la` and `sort -n` are the Unix programs you know.
+
 ## What is different from bash
 
 - **A failure stops the rest.** `cd build; rm -r *` deletes nothing if there is no `build` folder. You don't need
   `&&` or `set -e`.
 - **A failure anywhere in a pipeline counts**, not only in the last command.
-- **Errors say where they happened**, as in `deploy.fresh:3:1: command not found: gti`, and a script with a syntax
-  error doesn't run at all.
+- **Errors say where they happened**, and a script with a syntax error doesn't run at all.
 - **Quotes are simple.** `'text'` and `r"text"` are taken literally, and `"text"` understands escapes like `\n`.
 
 fresh is not POSIX compatible, on purpose. Your existing scripts still run, because their first line (`#!/bin/bash`)

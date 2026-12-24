@@ -87,7 +87,9 @@ fn assign(target: &AssignmentTarget, value: Value, shell: &mut Shell) -> Result<
 fn set_environment_variable(name: &str, value: &Value, shell: &mut Shell) -> std::result::Result<(), ErrorKind> {
     // The operating system can't store such names.
     if name.is_empty() || name.contains(['=', '\0']) {
-        return Err(ErrorKind::Value(format!("`{name}` can't be the name of an environment variable")));
+        return Err(ErrorKind::Value(format!(
+            "`{name}` can't be the name of an environment variable"
+        )));
     }
     let text = match value {
         Value::Null | Value::List(_) | Value::Function(_) => {

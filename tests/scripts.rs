@@ -97,6 +97,7 @@ fn connects_commands_with_pipes() {
 #[test]
 fn a_program_may_stop_reading_early() {
     assert_eq!(output_of("yes | head -n 1"), "y\n");
+    assert_eq!(output_of("yes | first 2"), "y\ny\n");
 }
 
 #[test]
@@ -113,11 +114,102 @@ fn expands_wildcards_and_the_home_folder() {
 }
 
 #[test]
+fn ls_gives_a_table() {
+    let folder = example_folder();
+    fs::write(folder.path().join("a.log"), "x".repeat(1536)).unwrap();
+    std::os::unix::fs::symlink("missing", folder.path().join("link")).unwrap();
+    let print = |code: &str| stdout(&run_in(folder.path(), code));
+
+    let table = print("ls");
+    assert!(table.starts_with("name            path            type         size   modified\n"));
+    assert!(!table.contains(".hidden.log"));
+    // Leaves out `modified`, which is different each time.
+    let rows = |code: &str| print(&format!("{code} | to csv | cut -d , -f 1-4 | tail -n +2"));
+    assert_eq!(rows("ls src"), "main.rs,src/main.rs,file,0\n");
+    assert_eq!(rows("ls [ab].log"), "a.log,a.log,file,1536\nb.log,b.log,file,0\n");
+    assert_eq!(rows("ls link"), "link,link,broken link,7\n");
+    // A folder is a row of its own when there are several paths.
+    assert!(rows("ls src a.log").starts_with("src,src,dir,"));
+
+    // With a flag, it is the Unix program.
+    assert_eq!(print("ls -a src"), ".\n..\nmain.rs\n");
+    assert!(stderr(&run("ls missing")).starts_with("-c:1:1: ls: missing: No such file"));
+}
+
+#[test]
+fn opens_files_as_data() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, content: &[u8]| fs::write(folder.path().join(name), content).unwrap();
+    write("notes.txt", b"one\ntwo\n");
+    write("people.csv", b"\xef\xbb\xbfname,age\nAna,31\nBo,7\n");
+    write("broken.json", b"{\"a\": 1");
+    write("photo.png", b"\x89PNG\xff");
+
+    let print = |code: &str| stdout(&run_in(folder.path(), code));
+    assert_eq!(print("open notes.txt"), "one\ntwo\n");
+    assert_eq!(print("open people.csv"), "name  age\nAna    31\nBo      7\n");
+    assert_eq!(
+        print("open people.csv | to yaml"),
+        "- name: Ana\n  age: 31\n- name: Bo\n  age: 7\n"
+    );
+
+    let fail = |code: &str| stderr(&run_in(folder.path(), code));
+    assert!(fail("open broken.json").starts_with("-c:1:1: open: broken.json: EOF while parsing"));
+    assert_eq!(
+        fail("open photo.png"),
+        "-c:1:1: open: photo.png: it is not a text file\n"
+    );
+    assert!(fail("open .").contains("is a folder"));
+}
+
+#[test]
+fn turns_text_into_data_and_back() {
+    assert_eq!(
+        output_of(r#"echo '{"b": 1, "a": [true]}' | from json"#),
+        "b  1\na  [true]\n"
+    );
+    assert_eq!(
+        output_of(r#"printf 'id,name\n1,Ana\n' | from csv | to json"#),
+        "[\n  {\n    \"id\": 1,\n    \"name\": \"Ana\"\n  }\n]\n"
+    );
+    assert_eq!(
+        output_of(r#"printf 'root:0\n# comment\nana:1000\n' | parse "{user}:{uid}""#),
+        "user  uid\nroot     0\nana   1000\n"
+    );
+    assert_eq!(
+        output_of(r#"printf 'NAME   AGE\nweb    2 days\n' | detect columns"#),
+        "NAME  AGE\nweb   2 days\n"
+    );
+    // A program reads each object as a line of JSON.
+    assert_eq!(
+        output_of(r#"printf 'a\n1\n2\n' | from csv | cat"#),
+        "{\"a\":1}\n{\"a\":2}\n"
+    );
+    assert!(stderr(&run("echo hi | from xml")).contains("unknown format `xml`"));
+    assert!(stderr(&run("from json")).contains("there is nothing to read"));
+}
+
+#[test]
+fn works_on_lists() {
+    let letters = "printf 'b\\nc\\na\\n'";
+    assert_eq!(output_of(&format!("{letters} | sort")), "a\nb\nc\n");
+    assert_eq!(output_of(&format!("{letters} | sort | reverse | first 2")), "c\nb\n");
+    assert_eq!(output_of(&format!("{letters} | last")), "a\n");
+    assert_eq!(output_of(&format!("{letters} | last 10")), "b\nc\na\n");
+    assert_eq!(output_of(&format!("{letters} | sort -r")), "c\nb\na\n");
+    assert!(stderr(&run("ls / | sort")).contains("Choose a field"));
+    assert!(stderr(&run("ls / | first many")).contains("not `many`"));
+}
+
+#[test]
 fn changes_the_folder() {
     let folder = example_folder();
     // macOS reaches its temporary folder through a link, and `pwd` shows the real path.
     let home = folder.path().canonicalize().unwrap();
-    let output = run_in(&home, "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD OLDPWD");
+    let output = run_in(
+        &home,
+        "cd src; pwd; cd -; pwd; cd /; cd; pwd; printenv PWD; printenv OLDPWD",
+    );
     let home = home.display();
     assert_eq!(stdout(&output), format!("{home}/src\n{home}\n{home}\n{home}\n/\n"));
 

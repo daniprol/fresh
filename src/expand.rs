@@ -109,7 +109,7 @@ pub fn to_program_arguments(values: &[Value]) -> std::result::Result<Vec<String>
 }
 
 /// For `~` or `~/some/path`, the home folder and the text after the `~`.
-fn split_home_folder<'text>(bare: &'text str, environment: &Environment) -> Option<(String, &'text str)> {
+pub fn split_home_folder<'text>(bare: &'text str, environment: &Environment) -> Option<(String, &'text str)> {
     let after_tilde = bare.strip_prefix('~')?;
     if !after_tilde.is_empty() && !after_tilde.starts_with('/') {
         return None;

@@ -27,7 +27,8 @@ pub fn evaluate_call(
     if let ExpressionKind::Variable(name) = &function.kind
         && shell.variables.get(name).is_none()
     {
-        let builtin = builtins::find(name, &[]).ok_or_else(|| ErrorKind::UnknownFunction(name.clone()).at(function.span))?;
+        let builtin =
+            builtins::find(name, &[]).ok_or_else(|| ErrorKind::UnknownFunction(name.clone()).at(function.span))?;
         return call_builtin(builtin, arguments, input, span, shell);
     }
 
@@ -64,7 +65,11 @@ fn call_builtin(
         });
     }
     let arguments = values;
-    let call = BuiltinCall { arguments, input, shell };
+    let call = BuiltinCall {
+        arguments,
+        input,
+        shell,
+    };
     (builtin.run)(call).map_err(|kind| kind.at(span))
 }
 

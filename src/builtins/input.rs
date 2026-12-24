@@ -46,6 +46,14 @@ pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize)
     }
 }
 
+/// The input as it is. The output of a program becomes a list of lines.
+pub fn read_value(command: &str, input: Option<PipelineData>) -> Result<Value, ErrorKind> {
+    match input {
+        Some(PipelineData::Value(value)) => Ok(value),
+        other => read_list(command, other).map(Value::List),
+    }
+}
+
 /// The input as text. The items of a list become lines, as when a program reads them.
 pub fn read_text(command: &str, input: Option<PipelineData>) -> Result<String, ErrorKind> {
     match input {
@@ -85,7 +93,7 @@ fn without_line_end(line: &[u8]) -> String {
 
 fn missing_input(command: &str) -> ErrorKind {
     ErrorKind::Builtin(format!(
-        "{command}: there is nothing to read. Put a command before it, like `ls | {command}`"
+        "{command}: there is nothing to read. Use it after another command and a `|`"
     ))
 }
 

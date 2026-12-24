@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use super::{Highlight, Parser, RESERVED_WORDS, unexpected};
-use crate::ast::{
-    BinaryOperator, Expression, ExpressionKind, FunctionDefinition, Parameter, TextPart, UnaryOperator,
-};
+use crate::ast::{BinaryOperator, Expression, ExpressionKind, FunctionDefinition, Parameter, TextPart, UnaryOperator};
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{Token, TokenKind, is_name_start, name_length};
 use crate::value::Value;
@@ -137,10 +135,9 @@ impl Parser<'_> {
 
     /// In `first(3)`, `first` was read as a variable, but it is shown as a command.
     fn highlight_as_function(&mut self, function: &Expression) {
-        for (span, highlight) in &mut self.highlights {
-            if *span == function.span {
-                *highlight = Highlight::Command;
-            }
+        let mut latest_first = self.highlights.iter_mut().rev();
+        if let Some((_, highlight)) = latest_first.find(|(span, _)| *span == function.span) {
+            *highlight = Highlight::Command;
         }
     }
 
@@ -391,7 +388,132 @@ fn looks_like_command(code: &str, parameters: &[Parameter]) -> bool {
     if argument.len() == after_name.len() || argument.starts_with([')', ']', '}', ',', ';', '\r', '\n']) {
         return false;
     }
-    let next_word = argument.split_whitespace().next().unwrap_or_default();
-    let is_operator = BINARY_OPERATORS.iter().copied().flatten().any(|(operator, _)| *operator == next_word);
-    !next_word.is_empty() && !is_operator
+    // `total * 2` is an expression, but `ls *` and `cd ..` are commands: an
+    // operator has a value after it.
+    let mut words = argument.split_whitespace();
+    let next_word = words.next().unwrap_or_default();
+    let is_operator = next_word == "=>"
+        || BINARY_OPERATORS
+            .iter()
+            .copied()
+            .flatten()
+            .any(|(operator, _)| *operator == next_word);
+    !next_word.is_empty() && !(is_operator && words.next().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::Statement;
+    use crate::parser::parse;
+
+    /// An expression with every operation in parentheses, to see how it was understood.
+    fn outline(source: &str) -> String {
+        let program = parse(&format!("x = {source}")).unwrap();
+        match &program.statements[0] {
+            Statement::Assignment { value, .. } => describe(value),
+            other => panic!("not an assignment: {other:?}"),
+        }
+    }
+
+    fn describe(expression: &Expression) -> String {
+        let describe_all = |items: &[Expression]| items.iter().map(describe).collect::<Vec<_>>().join(", ");
+        match &expression.kind {
+            ExpressionKind::Literal(value) => value.to_string(),
+            ExpressionKind::Variable(name) => name.clone(),
+            ExpressionKind::List(items) => format!("[{}]", describe_all(items)),
+            ExpressionKind::Unary { operator, operand } => format!("({operator:?} {})", describe(operand)),
+            ExpressionKind::Binary { operator, left, right } => {
+                format!("({} {operator:?} {})", describe(left), describe(right))
+            }
+            ExpressionKind::Field { target, name } => format!("{}.{name}", describe(target)),
+            ExpressionKind::Index { target, index } => format!("{}[{}]", describe(target), describe(index)),
+            ExpressionKind::Call { function, arguments } => {
+                format!("{}({})", describe(function), describe_all(arguments))
+            }
+            ExpressionKind::Function(definition) => {
+                let names: Vec<&str> = definition
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.name.as_str())
+                    .collect();
+                format!("({}) => {}", names.join(", "), describe(&definition.body))
+            }
+            other => format!("{other:?}"),
+        }
+    }
+
+    fn error(source: &str) -> ErrorKind {
+        parse(source).unwrap_err().kind
+    }
+
+    #[test]
+    fn respects_the_order_of_operators() {
+        assert_eq!(outline("1 + 2 * 3"), "(1 Add (2 Multiply 3))");
+        assert_eq!(outline("a - b - c"), "((a Subtract b) Subtract c)");
+        assert_eq!(outline("(a - b) * c"), "((a Subtract b) Multiply c)");
+        assert_eq!(outline("a or b and c"), "(a Or (b And c))");
+        assert_eq!(outline("not a == b and c"), "((Not (a Equal b)) And c)");
+        assert_eq!(outline("1..n + 1"), "(1 Range (n Add 1))");
+        assert_eq!(outline("-a.b"), "(Negate a.b)");
+        assert_eq!(outline("a.b[0](1, 2).c"), "a.b[0](1, 2).c");
+    }
+
+    #[test]
+    fn parses_functions() {
+        assert_eq!(outline("f => f.size > 1kb"), "(f) => (f.size Greater 1kb)");
+        assert_eq!(outline("(a, b) => a + b"), "(a, b) => (a Add b)");
+        assert_eq!(outline("() => 5"), "() => 5");
+        assert_eq!(outline("a => b => a"), "(a) => (b) => a");
+        assert_eq!(outline("(a)"), "a");
+    }
+
+    #[test]
+    fn newlines_mean_nothing_inside_brackets() {
+        assert_eq!(outline("[\n 1,\n 2,\n]"), "[1, 2]");
+        assert_eq!(outline("(1\n + 2)"), "(1 Add 2)");
+        assert_eq!(outline("1 +\n 2"), "(1 Add 2)");
+    }
+
+    #[test]
+    fn explains_mistakes() {
+        assert_eq!(error("x = git status"), ErrorKind::CommandAfterEquals);
+        assert_eq!(error("DEBUG=1 npm start"), ErrorKind::CommandAfterEquals);
+        assert_eq!(error("if = 5"), ErrorKind::NotSupportedYet("`if` is"));
+        assert_eq!(error("not = 5"), ErrorKind::ReservedWord("not".to_string()));
+        assert_eq!(error("echo \"open ${a}"), ErrorKind::UnclosedQuote('"'));
+        for source in [
+            "x = (1 + 2",
+            "x = [1,",
+            "x =",
+            "x = {a: 1",
+            "x = 1 +",
+            "echo \"${a",
+            "map(f =>",
+        ] {
+            assert!(parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");
+        }
+        assert!(!parse("x = )").unwrap_err().is_unfinished_code());
+    }
+
+    #[test]
+    fn knows_commands_from_expressions_in_a_function() {
+        let parameters = [Parameter { name: "f".to_string() }];
+        for command in ["rm $f", "wc -l $f", "cd ..", "convert $f \"a.png\"", "ls *.log"] {
+            assert!(looks_like_command(command, &parameters), "for {command:?}");
+        }
+        for expression in [
+            "f.size",
+            "f - 1",
+            "total - 1",
+            "total * 2",
+            "total",
+            "g(f)",
+            "not a",
+            "total)",
+            "a and b",
+        ] {
+            assert!(!looks_like_command(expression, &parameters), "for {expression:?}");
+        }
+    }
 }

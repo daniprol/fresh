@@ -1,7 +1,5 @@
 //! Runs pipelines: `ls -la | grep Cargo`, `ls | filter(f => f.size > 1mb)`.
 
-use std::io::Write;
-
 use super::{calls, evaluate};
 use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Stage};
 use crate::builtins::{self, BuiltinCall};
@@ -9,6 +7,7 @@ use crate::error::{ErrorKind, Result, Span};
 use crate::exec::{self, Output, RunningProgram};
 use crate::expand;
 use crate::shell::Shell;
+use crate::table;
 use crate::value::{PipelineData, Value};
 
 /// Runs the stages of a pipeline at the same time, each feeding the next one,
@@ -59,9 +58,7 @@ fn start_stages(stages: &[Stage], running: &mut Vec<RunningProgram>, shell: &mut
 
 /// Prints the result of a pipeline.
 fn print_value(value: &Value, span: Span) -> Result<()> {
-    // Not `print!`, which would crash the shell if the output is closed.
-    write!(std::io::stdout(), "{}", value.to_lines())
-        .map_err(|error| ErrorKind::Value(format!("can't print the result: {error}")).at(span))
+    table::print(value).map_err(|error| ErrorKind::Value(format!("can't print the result: {error}")).at(span))
 }
 
 /// A stage like `filter(f => f.size > 1mb)`, which reads `input`, or a value to
@@ -85,12 +82,7 @@ enum Started {
     Running(RunningProgram),
 }
 
-fn run_command(
-    command: &Command,
-    input: Option<PipelineData>,
-    output: Output,
-    shell: &mut Shell,
-) -> Result<Started> {
+fn run_command(command: &Command, input: Option<PipelineData>, output: Output, shell: &mut Shell) -> Result<Started> {
     // A single word can stand for several arguments, like `*.log`.
     let mut words = expand::expand_word(&command.name, shell)?;
     if words.is_empty() {
@@ -104,7 +96,11 @@ fn run_command(
 
     if let Some(builtin) = builtins::find(&name, &words) {
         let arguments = words;
-        let call = BuiltinCall { arguments, input, shell };
+        let call = BuiltinCall {
+            arguments,
+            input,
+            shell,
+        };
         let value = (builtin.run)(call).map_err(|kind| kind.at(command.span))?;
         return Ok(Started::Finished(value));
     }

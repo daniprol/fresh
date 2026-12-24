@@ -38,7 +38,9 @@ pub fn apply_binary(operator: BinaryOperator, left: &Value, right: &Value) -> Op
                 start: *start,
                 end: *end,
             }),
-            _ => Err(ErrorKind::Value("a range needs two whole numbers, like `1..10`".to_string())),
+            _ => Err(ErrorKind::Value(
+                "a range needs two whole numbers, like `1..10`".to_string(),
+            )),
         },
         BinaryOperator::Add => add(left, right),
         BinaryOperator::Subtract => subtract(left, right),
@@ -92,7 +94,9 @@ fn add(left: &Value, right: &Value) -> OperatorResult {
 fn subtract(left: &Value, right: &Value) -> OperatorResult {
     let difference = match (left, right) {
         (Value::Int(left), Value::Int(right)) => left.checked_sub(*right).map(Value::Int),
-        (Value::Size(size), Value::Size(other)) => return size.checked_sub(*other).map(Value::Size).ok_or_else(below_zero),
+        (Value::Size(size), Value::Size(other)) => {
+            return size.checked_sub(*other).map(Value::Size).ok_or_else(below_zero);
+        }
         (Value::Duration(time), Value::Duration(other)) => {
             return time.checked_sub(*other).map(Value::Duration).ok_or_else(below_zero);
         }
@@ -109,7 +113,11 @@ fn multiply(left: &Value, right: &Value) -> OperatorResult {
         return left.checked_mul(*right).map(Value::Int).ok_or_else(too_large);
     }
     // `2 * 1mb` is the same as `1mb * 2`, so only the second form is handled below.
-    let (amount, factor) = if as_float(right).is_some() { (left, right) } else { (right, left) };
+    let (amount, factor) = if as_float(right).is_some() {
+        (left, right)
+    } else {
+        (right, left)
+    };
     let Some(factor) = as_float(factor) else {
         return Err(cannot("multiply", "and", left, right));
     };
@@ -192,7 +200,11 @@ fn whole_amount(amount: f64) -> Result<u64, ErrorKind> {
 
 /// "can't compare text with a number"
 fn cannot(action: &str, link: &str, left: &Value, right: &Value) -> ErrorKind {
-    ErrorKind::Value(format!("can't {action} {} {link} {}", left.type_name(), right.type_name()))
+    ErrorKind::Value(format!(
+        "can't {action} {} {link} {}",
+        left.type_name(),
+        right.type_name()
+    ))
 }
 
 fn too_large() -> ErrorKind {
@@ -209,7 +221,6 @@ fn division_by_zero() -> ErrorKind {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::parser::parse;
     use crate::shell::Shell;
 
