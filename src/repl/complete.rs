@@ -272,7 +272,8 @@ mod tests {
     #[test]
     fn completes_inside_quotes() {
         let (home, environment) = example_home();
-        let home = home.path().display();
+        // Windows writes paths with `\`, which would start an escape inside quotes.
+        let home = home.path().display().to_string().replace('\\', "/");
         assert_eq!(
             completions(&format!("cat \"{home}/My Files/"), &environment),
             [format!("\"{home}/My Files/a b.txt\" ")]
