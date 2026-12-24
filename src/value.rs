@@ -1,0 +1,141 @@
+//! The data that commands give to each other.
+
+use std::fmt;
+use std::process::ChildStdout;
+
+use indexmap::IndexMap;
+
+/// Any piece of data in fresh.
+///
+/// An `enum` is exactly one of its variants, each with its own data. In
+/// TypeScript terms: `null | boolean | number | string | Value[] | ...`.
+///
+/// There is no variant for tables: a table is a list of objects that have the
+/// same keys, like the rows of a JSON response.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(
+    dead_code,
+    reason = "the structured commands and the expressions will create the others"
+)]
+pub enum Value {
+    /// No value, like the result of `cd`.
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    /// A size in bytes. `50mb` is 50 * 1024 * 1024.
+    Size(u64),
+    /// A length of time in milliseconds. `2s` is 2000.
+    Duration(u64),
+    String(String),
+    List(Vec<Value>),
+    /// Named values, like a Python `dict`. An `IndexMap` keeps them in the order they were added.
+    Object(IndexMap<String, Value>),
+}
+
+/// The units of a size, from large to small, and how many bytes each one has.
+const SIZE_UNITS: &[(&str, u64)] = &[("gb", 1024 * 1024 * 1024), ("mb", 1024 * 1024), ("kb", 1024), ("b", 1)];
+
+/// The units of a duration, from large to small, and how many milliseconds each one has.
+const DURATION_UNITS: &[(&str, u64)] = &[("h", 60 * 60 * 1000), ("m", 60 * 1000), ("s", 1000), ("ms", 1)];
+
+impl Value {
+    /// The text that a command prints, or that an external program reads: each
+    /// item of a list on its own line, and nothing at all for `Null`.
+    pub fn to_lines(&self) -> String {
+        match self {
+            Value::Null => String::new(),
+            Value::List(items) => items.iter().map(|item| format!("{item}\n")).collect(),
+            other => format!("{other}\n"),
+        }
+    }
+}
+
+/// The value as text, used by `value.to_string()` (like `__str__` in Python).
+/// Lists and objects look like they do in code: `{name: "a.log", size: 1.5kb}`.
+impl fmt::Display for Value {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Null => write!(formatter, "null"),
+            Value::Bool(value) => write!(formatter, "{value}"),
+            Value::Int(value) => write!(formatter, "{value}"),
+            Value::Float(value) => write!(formatter, "{value}"),
+            Value::Size(bytes) => write!(formatter, "{}", with_unit(*bytes, SIZE_UNITS)),
+            Value::Duration(milliseconds) => write!(formatter, "{}", with_unit(*milliseconds, DURATION_UNITS)),
+            Value::String(text) => write!(formatter, "{text}"),
+            Value::List(items) => {
+                let items: Vec<String> = items.iter().map(text_inside_another_value).collect();
+                write!(formatter, "[{}]", items.join(", "))
+            }
+            Value::Object(fields) => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(name, value)| format!("{name}: {}", text_inside_another_value(value)))
+                    .collect();
+                write!(formatter, "{{{}}}", fields.join(", "))
+            }
+        }
+    }
+}
+
+/// Text needs quotes inside a list or an object, to see where it starts and ends.
+fn text_inside_another_value(value: &Value) -> String {
+    match value {
+        // `{:?}` writes text with its quotes and escapes.
+        Value::String(text) => format!("{text:?}"),
+        other => other.to_string(),
+    }
+}
+
+/// Writes an amount in the largest unit that fits, with one decimal at most: `1.5kb`.
+fn with_unit(amount: u64, units: &[(&str, u64)]) -> String {
+    for (name, unit_size) in units {
+        if amount >= *unit_size {
+            let rounded = format!("{:.1}", amount as f64 / *unit_size as f64);
+            return format!("{}{name}", rounded.trim_end_matches(".0"));
+        }
+    }
+    let (smallest_unit, _) = units[units.len() - 1];
+    format!("0{smallest_unit}")
+}
+
+/// What flows through a `|`.
+pub enum PipelineData {
+    /// A value from a built-in command, passed in memory.
+    Value(Value),
+    /// The running output of an external command. It is read bit by bit, so a
+    /// 10 GB log never has to fit in memory.
+    ByteStream(ChildStdout),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn string(text: &str) -> Value {
+        Value::String(text.to_string())
+    }
+
+    #[test]
+    fn writes_sizes_and_durations_with_their_unit() {
+        assert_eq!(Value::Size(0).to_string(), "0b");
+        assert_eq!(Value::Size(1536).to_string(), "1.5kb");
+        assert_eq!(Value::Size(50 * 1024 * 1024).to_string(), "50mb");
+        assert_eq!(Value::Duration(250).to_string(), "250ms");
+        assert_eq!(Value::Duration(90_000).to_string(), "1.5m");
+    }
+
+    #[test]
+    fn writes_lists_and_objects() {
+        let file = Value::Object(IndexMap::from([
+            ("name".to_string(), string("a \"b\".log")),
+            ("size".to_string(), Value::Size(10)),
+        ]));
+        assert_eq!(file.to_string(), r#"{name: "a \"b\".log", size: 10b}"#);
+
+        let list = Value::List(vec![string("one"), Value::Int(2), Value::Null]);
+        assert_eq!(list.to_string(), r#"["one", 2, null]"#);
+        assert_eq!(list.to_lines(), "one\n2\nnull\n");
+        assert_eq!(Value::Null.to_lines(), "");
+    }
+}

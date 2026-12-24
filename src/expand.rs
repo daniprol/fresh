@@ -1,0 +1,86 @@
+//! Turns the words of a command into the arguments it receives.
+//!
+//! `~` becomes the home folder, and a word with wildcards becomes the matching
+//! files: `*.log`, `file?.txt`, `[a-c].md` or `src/**/*.rs`. Only unquoted text
+//! is expanded, so `"*.log"` stays as it is.
+
+use glob::{MatchOptions, Pattern};
+
+use crate::ast::{Word, WordPart};
+use crate::env::Environment;
+
+/// How wildcards match: like in other shells, `*` skips hidden files and stays in its folder.
+const MATCH_OPTIONS: MatchOptions = MatchOptions {
+    case_sensitive: true,
+    require_literal_separator: true,
+    require_literal_leading_dot: true,
+};
+
+/// The arguments a word stands for: usually one, or one per file it matches.
+///
+/// A word that matches no file is passed on as typed, because `?` and `[` also
+/// appear in text that isn't about files, like `http://localhost/?page=1`.
+pub fn expand_word(word: &Word, environment: &Environment) -> Vec<String> {
+    // The word is built twice: as plain text, and as a pattern where the
+    // wildcards that came from quotes are escaped.
+    let mut text = String::new();
+    let mut pattern = String::new();
+    let mut has_wildcards = false;
+
+    for (index, part) in word.parts.iter().enumerate() {
+        match part {
+            WordPart::Quoted(quoted) => {
+                text.push_str(quoted);
+                pattern.push_str(&Pattern::escape(quoted));
+            }
+            WordPart::Bare(bare) => {
+                let mut bare = bare.as_str();
+                if index == 0
+                    && let Some((home, after_tilde)) = split_home_folder(bare, environment)
+                {
+                    text.push_str(&home);
+                    pattern.push_str(&Pattern::escape(&home));
+                    bare = after_tilde;
+                }
+                text.push_str(bare);
+                pattern.push_str(bare);
+                has_wildcards |= bare.contains(['*', '?', '[']);
+            }
+        }
+    }
+
+    if has_wildcards {
+        let files = matching_files(&pattern);
+        if !files.is_empty() {
+            return files;
+        }
+    }
+    vec![text]
+}
+
+/// For `~` or `~/some/path`, the home folder and the text after the `~`.
+fn split_home_folder<'text>(bare: &'text str, environment: &Environment) -> Option<(String, &'text str)> {
+    let after_tilde = bare.strip_prefix('~')?;
+    if !after_tilde.is_empty() && !after_tilde.starts_with('/') {
+        return None;
+    }
+    let home = environment.home_folder()?;
+    Some((home.to_string_lossy().into_owned(), after_tilde))
+}
+
+/// The files that match, sorted by name. Empty if the pattern isn't valid.
+fn matching_files(pattern: &str) -> Vec<String> {
+    let Ok(paths) = glob::glob_with(pattern, MATCH_OPTIONS) else {
+        return Vec::new();
+    };
+    // `glob` leaves out a leading `./`, but it matters: `./build*.sh` runs a
+    // script of this folder, while `build.sh` is searched in `PATH`.
+    let prefix = if pattern.starts_with("./") { "./" } else { "" };
+
+    let mut files = Vec::new();
+    // `flatten` skips the folders we aren't allowed to read.
+    for path in paths.flatten() {
+        files.push(format!("{prefix}{}", path.display()));
+    }
+    files
+}
