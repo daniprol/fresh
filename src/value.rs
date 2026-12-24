@@ -1,5 +1,6 @@
 //! The data that commands give to each other.
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::process::ChildStdout;
 
@@ -49,6 +50,68 @@ impl Value {
             other => format!("{other}\n"),
         }
     }
+
+    /// What kind of value this is, for error messages like "expected a list, not a number".
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Null => "null",
+            Value::Bool(_) => "true or false",
+            Value::Int(_) | Value::Float(_) => "a number",
+            Value::Size(_) => "a size",
+            Value::Duration(_) => "a duration",
+            Value::String(_) => "text",
+            Value::List(_) => "a list",
+            Value::Object(_) => "an object",
+        }
+    }
+
+    /// Which of two values comes first, or `None` if they can't be compared,
+    /// like a number and a text.
+    pub fn compare(&self, other: &Value) -> Option<Ordering> {
+        match (self, other) {
+            (Value::Bool(left), Value::Bool(right)) => Some(left.cmp(right)),
+            (Value::Int(left), Value::Int(right)) => Some(left.cmp(right)),
+            (Value::Float(left), Value::Float(right)) => left.partial_cmp(right),
+            (Value::Int(left), Value::Float(right)) => (*left as f64).partial_cmp(right),
+            (Value::Float(left), Value::Int(right)) => left.partial_cmp(&(*right as f64)),
+            (Value::Size(left), Value::Size(right)) => Some(left.cmp(right)),
+            (Value::Duration(left), Value::Duration(right)) => Some(left.cmp(right)),
+            (Value::String(left), Value::String(right)) => Some(left.cmp(right)),
+            _ => None,
+        }
+    }
+}
+
+/// Reads a number the way people write it in fresh, with or without a unit:
+/// `5`, `1.5`, `50mb`, `2s`. `None` if the text is anything else.
+pub fn parse_number(text: &str) -> Option<Value> {
+    let is_digit_or_point = |character: char| character.is_ascii_digit() || character == '.';
+    let unit_start = text
+        .find(|character| !is_digit_or_point(character))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(unit_start);
+    // `.5` and `5.` are not numbers in fresh, so `1..10` can't be misread.
+    if number.starts_with('.') || number.ends_with('.') {
+        return None;
+    }
+
+    if unit.is_empty() {
+        if number.contains('.') {
+            return number.parse().ok().map(Value::Float);
+        }
+        return number.parse().ok().map(Value::Int);
+    }
+    if let Some(bytes) = amount_in_unit(number, unit, SIZE_UNITS) {
+        return Some(Value::Size(bytes));
+    }
+    amount_in_unit(number, unit, DURATION_UNITS).map(Value::Duration)
+}
+
+/// `1.5` and `kb` give 1536. `None` if the unit is not in the list.
+fn amount_in_unit(number: &str, unit: &str, units: &[(&str, u64)]) -> Option<u64> {
+    let (_, unit_size) = units.iter().find(|(name, _)| *name == unit)?;
+    let amount: f64 = number.parse().ok()?;
+    Some((amount * *unit_size as f64).round() as u64)
 }
 
 /// The value as text, used by `value.to_string()` (like `__str__` in Python).
@@ -123,6 +186,26 @@ mod tests {
         assert_eq!(Value::Size(50 * 1024 * 1024).to_string(), "50mb");
         assert_eq!(Value::Duration(250).to_string(), "250ms");
         assert_eq!(Value::Duration(90_000).to_string(), "1.5m");
+    }
+
+    #[test]
+    fn reads_numbers_with_and_without_a_unit() {
+        assert_eq!(parse_number("5"), Some(Value::Int(5)));
+        assert_eq!(parse_number("1.5"), Some(Value::Float(1.5)));
+        assert_eq!(parse_number("1.5kb"), Some(Value::Size(1536)));
+        assert_eq!(parse_number("2s"), Some(Value::Duration(2000)));
+        assert_eq!(parse_number("5m"), Some(Value::Duration(5 * 60 * 1000)));
+        for not_a_number in ["", "mb", "5x", "5.", ".5", "1..10", "1.2.3", "5 mb", "-5"] {
+            assert_eq!(parse_number(not_a_number), None, "for {not_a_number:?}");
+        }
+    }
+
+    #[test]
+    fn compares_values_of_the_same_kind() {
+        assert_eq!(Value::Int(2).compare(&Value::Float(1.5)), Some(Ordering::Greater));
+        assert_eq!(Value::Size(1).compare(&Value::Size(2)), Some(Ordering::Less));
+        assert_eq!(string("a").compare(&string("a")), Some(Ordering::Equal));
+        assert_eq!(string("1").compare(&Value::Int(1)), None);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::value::{PipelineData, Value};
 
 /// Runs every statement in order, up to the first one that fails.
 pub fn run_program(program: &Program, environment: &mut Environment) -> Result<()> {
+    exec::forget_interruption();
     for statement in &program.statements {
         match statement {
             Statement::Pipeline(pipeline) => run_pipeline(pipeline, environment)?,

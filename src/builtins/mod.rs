@@ -6,8 +6,10 @@
 //!
 //! To add one, write its function in the file it belongs to and add it to the
 //! `BUILTINS` list at the top of that file. A new file also goes in [`GROUPS`].
+//! `input.rs` helps them read what the previous stage gives.
 
 mod core;
+mod input;
 
 use crate::env::Environment;
 use crate::error::ErrorKind;
