@@ -82,24 +82,6 @@ $ sleep 60
 
 Press ++ctrl+c++. The `sleep` command stops, and fresh stays open and ready for the next command.
 
-## 7. Leave
-
-`exit` closes the shell. You can give it a status code, which tells the program that started fresh how
-things went:
-
-```console
-$ exit 3
-```
-
-You are back in your usual shell. If that is Bash or Zsh, ask it for the code, which should be `3`:
-
-```console
-$ echo $?
-```
-
-By convention `0` means success and any other number means a problem. For everyday use, plain `exit`
-is all you need.
-
 ## 7. Look at data
 
 Without a flag, `ls` is built into fresh and gives you a table instead of text. `open` does the same for JSON, CSV,
@@ -117,6 +99,24 @@ $ ps | detect columns | first 5
 ```
 
 [Structured data](../guide/structured-data.md) explains what you can do with one.
+
+## 8. Leave
+
+`exit` closes the shell. You can give it a status code, which tells the program that started fresh how
+things went:
+
+```console
+$ exit 3
+```
+
+You are back in your usual shell. If that is Bash or Zsh, ask it for the code, which should be `3`:
+
+```console
+$ echo $?
+```
+
+By convention `0` means success and any other number means a problem. For everyday use, plain `exit`
+is all you need.
 
 ## What comes next
 

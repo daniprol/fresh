@@ -99,6 +99,7 @@ a line of code passes through them:
 | `builtins/` | The commands inside the shell, such as `cd` |
 | `exec.rs` | External programs: starting, pipes, waiting, ++ctrl+c++ |
 | `value.rs` | The data that goes through pipelines |
+| `table.rs` | Shows that data to people, as tables |
 | `env.rs` | Environment variables |
 | `error.rs` | Everything that can go wrong |
 
