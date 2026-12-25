@@ -1,13 +1,8 @@
 ---
-status: planned
 description: Make decisions and repeat work in fresh with if, for and match.
 ---
 
 # Control flow
-
-!!! planned "Planned for phase 3"
-
-    This page describes the design. The feature is not available yet.
 
 ```fresh
 if count > 10 and env.MODE == "prod" {
@@ -56,7 +51,19 @@ Conditions use the same operators for numbers, text and sizes. Combine them with
     fi
     ```
 
-See [Operators](../reference/operators.md) for the full list.
+A condition has to be `true` or `false`. fresh doesn't guess what an empty text or a `0` means, so compare them, as in
+`name != ""`. See [Operators](../reference/operators.md) for the full list.
+
+### Ask a program
+
+Some programs answer with their exit code, like `test -f`, which looks for a file. Run them inside `$( )` and compare the
+code:
+
+```fresh
+if $(test -f .env).code != 0 {
+    cp .env.example .env
+}
+```
 
 ## Repeat with `for`
 
@@ -88,13 +95,31 @@ for i in 1..10 {
 
 Both ends of a range can be expressions, such as `1..count`.
 
-`for` is the only loop in the design. To pick or change items in a list, `filter` and `map` are often
-shorter. See [Structured data](structured-data.md).
+To loop over what a command gives, put it inside `$( )`. The output of a program is one item per line, whatever spaces
+the lines have. `ls` gives one file at a time:
 
-!!! note "File patterns belong to commands"
+```fresh
+for branch in $(git branch --format "%(refname:short)") {
+    echo "Branch: ${branch}"
+}
 
-    `*.log` is a file pattern only in a command, such as `rm *.log`. After `in`, fresh reads an expression,
-    where `*` means multiply.
+for file in $(ls *.log) {
+    echo "${file.name} takes ${file.size}"
+}
+```
+
+A loop has no variables of its own, so it can change one that already exists:
+
+```fresh
+total = 0b
+for file in $(ls) {
+    total = total + file.size
+}
+echo $total
+```
+
+`for` is the only loop. To pick or change the items of a list, `filter` and `map` are often shorter. See
+[Structured data](structured-data.md).
 
 ## Compare one value with `match`
 
@@ -113,8 +138,18 @@ match ext {
 - `_` matches anything. Put it last.
 - The comma after an arm is optional.
 
-A pattern can be any literal, such as text, a number or `true`. When an arm needs more than one statement, use
-a block:
+A pattern can be any literal, such as text, a number or `true`. If no arm fits, nothing happens.
+
+A name fits any value, like `_`, and keeps it in a variable:
+
+```fresh
+match ext {
+    "jpg" | "png" => echo "Image",
+    other         => echo "I don't know ${other} files",
+}
+```
+
+When an arm needs more than one statement, use a block:
 
 ```fresh
 match env.MODE {

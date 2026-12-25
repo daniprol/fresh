@@ -1,14 +1,8 @@
 ---
-status: planned
 description: A cheat sheet that puts Bash and fresh syntax side by side, grouped by task.
 ---
 
 # Coming from Bash
-
-!!! planned "Planned for phases 2 and 3"
-
-    Each section names its phase, and the fresh syntax in sections marked phase 2 or 3 is not available
-    yet. What works today is in [Commands and pipes](../guide/commands-and-pipes.md).
 
 Running commands feels the same as in Bash. Writing scripts feels closer to Python or JavaScript.
 
@@ -25,9 +19,6 @@ Running commands feels the same as in Bash. Writing scripts feels closer to Pyth
 
 - **A failing command stops the rest**, as if Bash had `set -e` and `pipefail` on. `cd build; rm -r *` deletes
   nothing when there is no `build` folder. There is no `&&` or `||`.
-
-These arrive in phase 2:
-
 - **Values are not split on spaces.** A file name with spaces stays one argument, without quotes
   around the variable.
 - **`$` is for command arguments.** Write `echo $count` in a command, but `count > 10` in a condition
@@ -38,7 +29,7 @@ These arrive in phase 2:
 
 ## Variables
 
-*Phase 2.* Put spaces around `=`.
+Put spaces around `=`.
 
 | Task | Bash | fresh |
 | --- | --- | --- |
@@ -53,8 +44,6 @@ More in [Variables and strings](../guide/variables-and-strings.md).
 
 ## Strings
 
-*Phase 2.*
-
 | Task | Bash | fresh |
 | --- | --- | --- |
 | Insert a variable | `"Hello $name"` or `"Hello ${name}"` | `"Hello ${name}"` |
@@ -67,7 +56,7 @@ Bash forms such as `${name:-default}` and `${#name}` do not carry over.
 
 ## Environment variables
 
-*Phase 2.* They live under `env`, separate from your own variables, so there is no `export`.
+They live under `env`, separate from your own variables, so there is no `export`.
 
 | Task | Bash | fresh |
 | --- | --- | --- |
@@ -78,8 +67,6 @@ Bash forms such as `${name:-default}` and `${#name}` do not carry over.
 More in [Environment variables](../guide/environment-variables.md).
 
 ## Conditions
-
-*Phase 3.*
 
 === "fresh"
 
@@ -103,6 +90,8 @@ More in [Environment variables](../guide/environment-variables.md).
 
 Numbers use `<`, `<=`, `>` and `>=` instead of `-lt`, `-le`, `-gt` and `-ge`. Inside conditions, `and`,
 `or` and `not` replace `&&`, `||` and `!`.
+
+To test a file, run `test` and look at its exit code: `if $(test -f notes.txt).code == 0 { ... }`.
 
 `match` takes the place of `case`:
 
@@ -130,8 +119,6 @@ More in [Control flow](../guide/control-flow.md).
 
 ## Loops
 
-*Phase 3.*
-
 === "fresh"
 
     ```fresh
@@ -148,9 +135,11 @@ More in [Control flow](../guide/control-flow.md).
     done
     ```
 
+There is no `while`. Loop over a range such as `1..100` and leave it with `return`, inside a function.
+
 ## Functions
 
-*Phase 3.* Parameters have names and can have default values.
+Parameters have names and can have default values.
 
 === "fresh"
 
@@ -160,7 +149,7 @@ More in [Control flow](../guide/control-flow.md).
         ./deploy.sh $target
     }
 
-    deploy("staging")
+    deploy staging
     ```
 
 === "Bash"
@@ -181,7 +170,7 @@ In Bash, `return` sets an exit status from 0 to 255. In fresh, it returns a valu
 
 ## Errors
 
-*Phase 3.* A failing command already stops the script. Inside `try`, it moves on to the `catch` block.
+A failing command already stops the script. Inside `try`, it moves on to the `catch` block.
 
 === "fresh"
 
@@ -208,7 +197,7 @@ More in [Error handling](../guide/error-handling.md).
 
 ## Redirections and captured output
 
-*Phase 3.* Names replace the file descriptor numbers.
+Names replace the file descriptor numbers.
 
 | Task | Bash | fresh |
 | --- | --- | --- |
@@ -224,12 +213,11 @@ A captured result also has `.stdout`, `.stderr` and `.code`. More in
 
 ## Background work
 
-*Phase 3.*
-
 | Task | Bash | fresh |
 | --- | --- | --- |
 | Start in the background | `npm run dev &` | `server = spawn { npm run dev }` |
 | Wait two seconds | `sleep 2` | `sleep 2s` |
+| Wait for it to finish | `wait $!` | `server.wait()` |
 | Stop it | `kill $!` | `server.kill()` |
 
 In Bash, `$!` is the most recent background process. In fresh, you name the process when you start it.
@@ -237,7 +225,7 @@ More in [Background and parallel work](../guide/background-and-parallel.md).
 
 ## Parsing output
 
-*Phase 3, except the first row, which is phase 2.* In Bash you cut text into pieces. In fresh you turn
+In Bash you cut text into pieces. In fresh you turn
 it into data once, then use field names.
 
 | Task | Bash | fresh |

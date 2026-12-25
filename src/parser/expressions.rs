@@ -442,6 +442,11 @@ impl Parser<'_> {
 /// a space and something that isn't an operator. An operator has a space on both
 /// sides, so `wc -l` is a command and `total - 1` is a subtraction.
 fn looks_like_command(code: &str, parameters: &[Parameter]) -> bool {
+    // No expression starts like a path or like `$files | sort`. `$(...)` can be both.
+    let starts_with_dollar = code.starts_with('$') && !code.starts_with("$(");
+    if code.starts_with(['.', '/', '~']) || starts_with_dollar {
+        return true;
+    }
     let name = &code[..name_length(code)];
     let is_name = name.starts_with(is_name_start) && !RESERVED_WORDS.contains(&name);
     if !is_name || parameters.iter().any(|parameter| parameter.name == name) {
@@ -584,7 +589,15 @@ mod tests {
             name: "f".to_string(),
             default: None,
         }];
-        for command in ["rm $f", "wc -l $f", "cd ..", "convert $f \"a.png\"", "ls *.log"] {
+        for command in [
+            "rm $f",
+            "wc -l $f",
+            "cd ..",
+            "convert $f \"a.png\"",
+            "ls *.log",
+            "./run.sh $f",
+            "$f | sort",
+        ] {
             assert!(looks_like_command(command, &parameters), "for {command:?}");
         }
         for expression in [
@@ -595,6 +608,7 @@ mod tests {
             "total",
             "g(f)",
             "not a",
+            "$(ls).length",
             "total)",
             "a and b",
         ] {

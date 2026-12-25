@@ -233,6 +233,10 @@ fn sets_variables_for_one_block() {
 fn captures_output() {
     assert_eq!(output_of("name = $(echo Ada); echo \"Hi ${name}!\""), "Hi Ada!\n");
     assert_eq!(output_of("echo $(printf 'a b') x$(echo y)"), "a b xy\n");
+    assert_eq!(
+        output_of("numbers = [2, 1]; smallest = $($numbers | sort | first); echo $smallest[0]"),
+        "1\n"
+    );
     // Data from a built-in command stays data.
     assert_eq!(output_of("numbers = $([3, 1, 2] | sort); echo $numbers[0]"), "1\n");
 }

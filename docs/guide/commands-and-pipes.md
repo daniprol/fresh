@@ -100,7 +100,7 @@ deploy.fresh:4:1: command not found: gti
 !!! note "Some programs use failure as an answer"
 
     `grep` reports a failure when it finds nothing, so `grep TODO notes.txt; echo "done"` prints `done` only if
-    there is a match. [`try` and `catch`](error-handling.md) will handle such cases (planned for phase 3).
+    there is a match. [`try` and `catch`](error-handling.md) handle such cases.
 
 ## Exit codes
 
@@ -123,7 +123,7 @@ current folder. ++ctrl+d++ on an empty line closes the shell.
 
 ## Built-in commands
 
-Three commands are part of the shell instead of separate programs:
+Some commands are part of the shell instead of separate programs, such as `cd`, `echo` and `exit`:
 
 ```console
 $ cd src
@@ -136,6 +136,6 @@ $ exit
 
 ## Related pages
 
-- [Structured data](structured-data.md), for pipes that carry tables instead of text (planned)
-- [Redirections and capture](redirections-and-capture.md), to send output to a file (planned)
+- [Structured data](structured-data.md), for pipes that carry tables instead of text
+- [Redirections and capture](redirections-and-capture.md), to send output to a file
 - [Architecture](../internals/architecture.md), for how fresh starts and connects programs

@@ -1,13 +1,8 @@
 ---
-status: planned
 description: Define functions in fresh with fn, default parameters and return, and write short arrow functions.
 ---
 
 # Functions
-
-!!! planned "Planned for phase 3"
-
-    This page describes the design. The feature is not available yet. Arrow functions come earlier, in phase 2.
 
 ```fresh
 fn greet(name, greeting = "Hello") {
@@ -19,7 +14,7 @@ greet("Ana", "Welcome")
 ```
 
 `fn` gives a name to a block of code. You list the parameters by name, so there is no `$1` or `$2` to decode.
-This would print:
+This prints:
 
 ```text
 Hello, Ana
@@ -41,9 +36,17 @@ This is the same rule as on the right of an `=`. See
 
 Arguments are matched by position. There are no named arguments.
 
+You can also call a function like any other command. Then the arguments are read as in a command, so text needs no quotes
+and variables do:
+
+```fresh
+greet Ana
+greet $user "Good morning"
+```
+
 ## Default parameters
 
-Give a parameter a value with `=`, and the caller can leave it out. Put these parameters last:
+Give a parameter a value with `=`, and the caller can leave it out. These parameters go last:
 
 ```fresh
 fn deploy(target, branch = "main") {
@@ -56,7 +59,8 @@ deploy("staging")
 deploy("staging", "new-login")
 ```
 
-The first call uses the branch `main`.
+The first call uses the branch `main`. A default can also use the parameters before it, as in
+`fn backup(file, copy = "${file}.bak")`.
 
 ## Return a value
 
@@ -85,9 +89,40 @@ fn publish(branch) {
 }
 ```
 
+## Variables inside a function
+
+The rules are the ones of Python. A function can read the variables outside of it. What it assigns stays inside:
+
+```fresh
+count = 1
+
+fn change() {
+    count = 2
+}
+
+change()
+echo $count   # still 1
+```
+
+To give something back, use `return`.
+
+## Functions in a pipeline
+
+What comes from a `|` is the first argument. What `return` gives goes to the next command:
+
+```fresh
+fn largest(files, count = 3) {
+    return $($files | sort-by(size) | last $count)
+}
+
+ls | largest(5) | map(f => f.name)
+```
+
+If the function returns nothing, the next command reads what it printed. So `report() | grep error` works as well.
+
 ## Arrow functions
 
-An arrow function is a small function without a name: the parameter, `=>`, and one expression. The result of
+An arrow function is a small function without a name: the parameter, `=>`, and what to do with it. The result of
 the expression is the return value.
 
 ```fresh
@@ -106,22 +141,35 @@ sum = add(2, 3)
 
 As the example shows, you can store an arrow function in a variable and call it by that name.
 
-!!! note "Braces mean an object"
+After the `=>` there can also be a command. Its output is the result:
 
-    The body is an expression, not a block. In `f => { name: f.name }`, the braces create an object with one
-    field. You do not write `return`.
+```fresh
+ls *.png | map(f => convert $f "${f.stem}.webp")
+```
+
+Or a block with several statements, which needs `return` to give a value:
+
+```fresh
+ls | map(f => {
+    kind = $(file --brief $f)
+    return { name: f.name, kind: kind }
+})
+```
+
+!!! note "Braces can also mean an object"
+
+    `f => { name: f.name }` gives an object with one field, because the braces start with a name and a `:`.
 
 ## Which one to use
 
 | | `fn` | Arrow function |
 | --- | --- | --- |
 | Name | Always has one | Only if you assign it to a variable |
-| Body | A block with any number of statements | One expression |
-| Result | What you `return` | The value of the expression |
-| Default parameters | Yes | No |
+| Body | A block | An expression, a command or a block |
+| Result | What you `return` | The value, or the output of the command |
 | Good for | Steps you run in several places | A short rule for `filter` or `map` |
 
-When a rule gets too long to read in one line, move it to a `fn` and call that from the arrow function:
+When a rule gets too long to read in one line, move it to a `fn` and pass its name:
 
 ```fresh
 fn is_large_log(file) {
@@ -131,7 +179,7 @@ fn is_large_log(file) {
     return file.size > 10mb
 }
 
-ls logs | filter(f => is_large_log(f))
+ls logs | filter(is_large_log)
 ```
 
 ## Related pages

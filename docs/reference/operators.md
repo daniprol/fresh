@@ -82,7 +82,7 @@ for i in 1..10 {
 ```
 
 Arithmetic comes before `..`, so `1..count + 1` needs no parentheses. A range has exactly two ends:
-`1..5..10` is not valid. `for` is planned for phase 3, see [Control flow](../guide/control-flow.md).
+`1..5..10` is not valid. See [Control flow](../guide/control-flow.md) for more about loops.
 
 ## Arithmetic with numbers
 

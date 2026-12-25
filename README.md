@@ -2,8 +2,6 @@
 
 An ergonomic, user-friendly shell written in Rust. Commands work the way you know from bash, without its traps.
 
-> **Early days.** Commands, pipes, variables and structured data work. `if`/`for`/`fn` and redirections (`>`) come next.
-
 ## Quickstart
 
 You need [Rust](https://rustup.rs) 1.95 or newer, on Linux or macOS.
@@ -83,6 +81,34 @@ ps aux | detect columns | last 5 | to json         # or csv, yaml
 ```
 
 With a flag, `ls -la` and `sort -n` are the Unix programs you know.
+
+## Scripts
+
+It reads like Python or JavaScript, and runs commands like a shell:
+
+```bash
+fn deploy(target, branch = "main") {
+    try {
+        git checkout $branch
+        npm run build > build.log
+        rsync -a dist/ "${target}:/var/www"
+    } catch (err) {
+        echo "${target} failed with code ${err.code}: ${err.stderr}"
+        exit 1
+    }
+}
+
+for host in ["web-1", "web-2"] {
+    deploy $host
+}
+
+branch = $(git branch --show-current)       # the output of a command
+server = spawn { npm run dev }              # in the background
+ls *.png | parallel(f => convert $f "${f.stem}.webp")   # on every core
+server.kill()
+```
+
+The [guide](https://daniprol.github.io/fresh/guide/control-flow/) explains each part.
 
 ## What is different from bash
 

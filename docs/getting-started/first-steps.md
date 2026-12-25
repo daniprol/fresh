@@ -126,11 +126,8 @@ You can filter that table of files by their real size:
 ls | filter(f => f.size > 1mb) | sort-by(size)
 ```
 
-!!! planned "Planned for phase 3"
-
-    The code below shows the design. It does not run yet.
-
-You will also be able to write scripts with conditions, functions and error handling:
+You can also write scripts with [conditions and loops](../guide/control-flow.md),
+[functions](../guide/functions.md) and [error handling](../guide/error-handling.md):
 
 ```fresh
 try {
@@ -142,6 +139,6 @@ try {
 
 Where to go from here:
 
-- [Commands and pipes](../guide/commands-and-pipes.md) explains today's features in more detail.
-- [Coming from Bash](coming-from-bash.md) compares the planned syntax with Bash.
-- [Roadmap](../roadmap.md) lists what each phase adds.
+- [Commands and pipes](../guide/commands-and-pipes.md) explains the basics in more detail.
+- [Coming from Bash](coming-from-bash.md) puts both languages side by side.
+- [Built-in commands](../reference/built-in-commands.md) lists everything that comes with fresh.

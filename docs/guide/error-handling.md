@@ -1,14 +1,8 @@
 ---
-status: planned
 description: Handle failing commands in fresh with try and catch, read exit codes, and see how this compares with set -e in Bash.
 ---
 
 # Error handling
-
-!!! planned "Planned for phase 3"
-
-    `try` and `catch` are not available yet. What does work today: a failing command stops the script or the
-    rest of the line, and `exit` ends it with a code you choose.
 
 ```fresh
 try {
@@ -35,8 +29,14 @@ The name in parentheses after `catch` holds the details:
 
 | Field | What it contains |
 | --- | --- |
+| `err.message` | What went wrong, such as `git failed with exit code 1` |
 | `err.code` | The exit code |
-| `err.stderr` | The error text that the command wrote |
+| `err.stderr` | The error text that the program wrote. For any other error, it is the same as the message |
+
+fresh still shows the errors of a program while it runs. `try` only keeps a copy.
+
+`try` catches every kind of error, not only those of programs: a missing file, a variable that doesn't exist, or a number
+divided by zero. The one exception is ++ctrl+c++, which always stops the whole script.
 
 You can choose another name than `err`. If you do not need the details, leave it out:
 
@@ -90,6 +90,9 @@ if result.code == 1 {
     echo "You have unstaged changes"
 }
 ```
+
+A command inside `$( )` doesn't stop the script when you keep its result in a variable. The failure isn't lost, though: if
+you use the text without having a look at the code, as in `echo $result`, you get the error there.
 
 [Redirections and capture](redirections-and-capture.md) describes the other fields.
 

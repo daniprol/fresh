@@ -140,8 +140,9 @@ impl<'source> Parser<'source> {
         self.lexer.rest().starts_with(symbol)
     }
 
+    /// Doesn't look at what follows, which can be a command or an expression.
     fn skip_newlines(&mut self) -> Result<()> {
-        while self.peek_token()?.kind == TokenKind::Newline {
+        while self.lexer.upcoming_code()?.starts_with(['\r', '\n']) {
             self.next_token()?;
         }
         Ok(())
@@ -278,5 +279,24 @@ mod tests {
             assert!(parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");
         }
         assert!(!parse("| ls").unwrap_err().is_unfinished_code());
+    }
+
+    /// Every example of the documentation has to be valid code.
+    #[test]
+    fn parses_the_examples_in_the_docs() {
+        let mut examples = 0;
+        for page in glob::glob("docs/**/*.md").unwrap() {
+            let page = page.unwrap();
+            // Git may write the files with the line ends of Windows.
+            let text = std::fs::read_to_string(&page).unwrap().replace("\r\n", "\n");
+            for block in text.split("```fresh\n").skip(1) {
+                let example = block.split("```").next().unwrap();
+                if let Err(error) = parse(example) {
+                    panic!("{}: {}, in:\n{example}", page.display(), error.kind);
+                }
+                examples += 1;
+            }
+        }
+        assert!(examples > 100, "found only {examples} examples");
     }
 }

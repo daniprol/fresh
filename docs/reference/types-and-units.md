@@ -32,12 +32,13 @@ You never declare the type. It follows from how you write the value.
 | Range | `1..10` | Two integers, mostly used in [`for` loops](../guide/control-flow.md) |
 | Function | `f => f.name` | See [Functions](../guide/functions.md) |
 
-Two more types have no notation of their own. You get them from a command:
+Three more types have no notation of their own:
 
 | Type | Where it comes from |
 | --- | --- |
 | Bytes | The raw output of an external program, before a [converter](../guide/converting-text-to-data.md) reads it |
-| Process handle | [`spawn`](../guide/background-and-parallel.md), planned for phase 3 |
+| Captured text | [`$( )`](../guide/redirections-and-capture.md#capturing-output). It works like any other text, and also has the fields `stdout`, `stderr` and `code` |
+| Background process | [`spawn`](../guide/background-and-parallel.md). You can call `kill()` and `wait()` on it |
 
 ## Sizes
 
