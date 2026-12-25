@@ -216,7 +216,7 @@ fn explains_names_that_are_not_commands() {
 fn sets_variables_for_one_block() {
     assert_eq!(
         output_of(
-            "env.MODE = \"dev\"; with { MODE: \"test\", PORT: 3000 } { printenv MODE PORT }; echo $env.MODE ${env.PORT == null}"
+            "env.MODE = \"dev\"; with { MODE: \"test\", PORT: 3000 } { printenv MODE; printenv PORT }; echo $env.MODE ${env.PORT == null}"
         ),
         "test\n3000\ndev true\n"
     );
