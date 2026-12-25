@@ -1,13 +1,17 @@
-//! What the Tab key offers: commands at the start of a command, and files after it.
+//! What the Tab key offers: commands at the start of a command, and files after
+//! it. Variables and fields are in `names.rs`.
 
 use rustyline::completion::Pair;
 
+use super::names::complete_name;
 use super::programs::{commands_starting_with, expand_home, is_program};
 use crate::ast::Word;
 use crate::env::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::lexer::SPECIAL_CHARACTERS;
 use crate::parser;
+use crate::shell::Shell;
+use crate::value::Value;
 
 /// The word right before the cursor, which may be empty or unfinished.
 #[derive(Debug, PartialEq)]
@@ -35,14 +39,18 @@ enum FileFilter {
 ///
 /// `code` is the text up to the cursor. Returns where the word starts, and what
 /// to replace it with. A `Pair` is the text to show in the list and the text to write.
-pub fn complete(code: &str, environment: &Environment) -> (usize, Vec<Pair>) {
+pub fn complete(code: &str, shell: &Shell) -> (usize, Vec<Pair>) {
+    if let Some(completion) = complete_name(code, shell) {
+        return completion;
+    }
     let Some(word) = word_before_cursor(code) else {
         return (code.len(), Vec::new());
     };
+    let environment = &shell.environment;
     let candidates = match word.command.as_deref() {
         // Every command there is would be too much to list.
         None if word.text.is_empty() => Vec::new(),
-        None if !word.text.contains('/') => complete_command(&word, environment),
+        None if !word.text.contains('/') => complete_command(&word, shell),
         None => complete_file(&word, FileFilter::Programs, environment),
         Some("cd") => complete_file(&word, FileFilter::Folders, environment),
         Some(_) => complete_file(&word, FileFilter::All, environment),
@@ -92,9 +100,19 @@ fn open_quote(code: &str) -> Option<char> {
     }
 }
 
-fn complete_command(word: &WordBeforeCursor, environment: &Environment) -> Vec<Pair> {
+fn complete_command(word: &WordBeforeCursor, shell: &Shell) -> Vec<Pair> {
     let mut candidates = Vec::new();
-    for name in commands_starting_with(&word.text, environment) {
+    for name in shell.variables.names() {
+        // The functions of the user are always called with parentheses.
+        if name.starts_with(&word.text) && matches!(shell.variables.get(name), Some(Value::Function(_))) {
+            let call = format!("{name}(");
+            candidates.push(Pair {
+                display: call.clone(),
+                replacement: call,
+            });
+        }
+    }
+    for name in commands_starting_with(&word.text, &shell.environment) {
         candidates.push(Pair {
             replacement: written_as_word(&name, true, word.open_quote),
             display: name,
@@ -178,10 +196,11 @@ fn written_as_word(text: &str, is_complete: bool, open_quote: Option<char>) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eval::run_program;
     use tempfile::TempDir;
 
-    /// A home folder with some files, and an environment where `~` leads to it.
-    fn example_home() -> (TempDir, Environment) {
+    /// A home folder with some files, and a shell where `~` leads to it.
+    fn example_home() -> (TempDir, Shell) {
         let home = TempDir::new().unwrap();
         for folder in ["My Files", "music"] {
             std::fs::create_dir(home.path().join(folder)).unwrap();
@@ -189,16 +208,15 @@ mod tests {
         for file in ["main.rs", "map$.txt", ".hidden", "My Files/a b.txt"] {
             std::fs::write(home.path().join(file), "").unwrap();
         }
-        let mut environment = Environment {
-            variables: Default::default(),
-        };
-        environment.set("HOME", home.path());
-        (home, environment)
+        let mut shell = Shell::new();
+        shell.environment.variables.clear();
+        shell.environment.set("HOME", home.path());
+        (home, shell)
     }
 
     /// What the last word could become.
-    fn completions(code: &str, environment: &Environment) -> Vec<String> {
-        let (_, candidates) = complete(code, environment);
+    fn completions(code: &str, shell: &Shell) -> Vec<String> {
+        let (_, candidates) = complete(code, shell);
         candidates.into_iter().map(|candidate| candidate.replacement).collect()
     }
 
@@ -232,38 +250,43 @@ mod tests {
     #[test]
     fn completes_commands() {
         // Without `PATH`, only the built-in commands exist.
-        let (_home, environment) = example_home();
-        assert_eq!(completions("ech", &environment), ["echo "]);
-        assert_eq!(completions("echo a | ech", &environment), ["echo "]);
-        assert!(completions("", &environment).is_empty());
+        let (_home, shell) = example_home();
+        assert_eq!(completions("ech", &shell), ["echo "]);
+        assert_eq!(completions("echo a | ech", &shell), ["echo "]);
+        assert!(completions("", &shell).is_empty());
+    }
+
+    #[test]
+    fn completes_functions_of_the_user() {
+        let (_home, mut shell) = example_home();
+        let program = parser::parse("double = n => n * 2").unwrap();
+        run_program(&program, &mut shell).unwrap();
+        assert_eq!(completions("dou", &shell), ["double("]);
     }
 
     #[test]
     fn completes_files() {
-        let (_home, environment) = example_home();
-        assert_eq!(completions("cat ~/ma", &environment), ["~/main.rs ", r"~/map\$.txt "]);
-        assert_eq!(completions("cat ~/.h", &environment), ["~/.hidden "]);
-        assert_eq!(completions("cat ~/My", &environment), [r"~/My\ Files/"]);
-        assert_eq!(
-            completions(r"cat ~/My\ Files/", &environment),
-            [r"~/My\ Files/a\ b.txt "]
-        );
-        assert!(completions("cat ~/missing/", &environment).is_empty());
+        let (_home, shell) = example_home();
+        assert_eq!(completions("cat ~/ma", &shell), ["~/main.rs ", r"~/map\$.txt "]);
+        assert_eq!(completions("cat ~/.h", &shell), ["~/.hidden "]);
+        assert_eq!(completions("cat ~/My", &shell), [r"~/My\ Files/"]);
+        assert_eq!(completions(r"cat ~/My\ Files/", &shell), [r"~/My\ Files/a\ b.txt "]);
+        assert!(completions("cat ~/missing/", &shell).is_empty());
         // `cd` only goes to folders.
-        assert_eq!(completions("cd ~/m", &environment), ["~/music/"]);
+        assert_eq!(completions("cd ~/m", &shell), ["~/music/"]);
     }
 
     #[test]
     fn completes_inside_quotes() {
-        let (home, environment) = example_home();
+        let (home, shell) = example_home();
         // Windows writes paths with `\`, which would start an escape inside quotes.
         let home = home.path().display().to_string().replace('\\', "/");
         assert_eq!(
-            completions(&format!("cat \"{home}/My Files/"), &environment),
+            completions(&format!("cat \"{home}/My Files/"), &shell),
             [format!("\"{home}/My Files/a b.txt\" ")]
         );
         assert_eq!(
-            completions(&format!("cat '{home}/map"), &environment),
+            completions(&format!("cat '{home}/map"), &shell),
             [format!("'{home}/map$.txt' ")]
         );
     }
@@ -272,10 +295,10 @@ mod tests {
     #[test]
     fn a_path_as_a_command_must_be_a_program() {
         use std::os::unix::fs::PermissionsExt;
-        let (home, environment) = example_home();
+        let (home, shell) = example_home();
         let program = home.path().join("make.sh");
         std::fs::write(&program, "").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(completions("~/m", &environment), ["~/make.sh ", "~/music/"]);
+        assert_eq!(completions("~/m", &shell), ["~/make.sh ", "~/music/"]);
     }
 }

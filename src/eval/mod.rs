@@ -15,7 +15,7 @@
 
 mod calls;
 mod expressions;
-mod fields;
+pub mod fields;
 mod operators;
 mod pipeline;
 mod statements;

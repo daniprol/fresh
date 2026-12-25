@@ -1,7 +1,7 @@
 //! What the shell remembers between statements: environment variables and
 //! ordinary variables.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::background::BackgroundTask;
@@ -103,6 +103,15 @@ impl Variables {
     pub fn get(&self, name: &str) -> Option<&Value> {
         let local = self.locals.as_ref().and_then(|locals| locals.get(name));
         local.or_else(|| self.globals.get(name))
+    }
+
+    /// The name of every variable, sorted.
+    pub fn names(&self) -> BTreeSet<&str> {
+        let mut names = BTreeSet::new();
+        for scope in [Some(&self.globals), self.locals.as_ref()].into_iter().flatten() {
+            names.extend(scope.keys().map(String::as_str));
+        }
+        names
     }
 
     /// The variable, to change a part of it in place, as in `user.name = "Ada"`.

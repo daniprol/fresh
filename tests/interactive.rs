@@ -127,6 +127,15 @@ fn tab_completes_commands_and_files() {
 }
 
 #[test]
+fn tab_completes_variables_and_fields() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    shell.send_line("user = { name: \"olleh\" }").unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "echo $us\t.na\t | rev", "hello");
+}
+
+#[test]
 fn errors_point_at_the_mistake() {
     let home = TempDir::new().unwrap();
     let mut shell = start_shell(&home);

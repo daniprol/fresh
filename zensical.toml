@@ -22,6 +22,7 @@ nav = [
   ] },
   { "Guide" = [
     { "Commands and pipes" = "guide/commands-and-pipes.md" },
+    { "The interactive prompt" = "guide/interactive-prompt.md" },
     { "Variables and strings" = "guide/variables-and-strings.md" },
     { "Environment variables" = "guide/environment-variables.md" },
     { "Structured data" = "guide/structured-data.md" },
