@@ -3,12 +3,11 @@
 //! `cd` and `exit` must be built in: a separate program could only change its
 //! own folder, or end itself.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::{Builtin, BuiltinCall, BuiltinResult, texts};
-use crate::background;
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, system_reason};
 use crate::value::{Value, parse_number};
 
 pub const BUILTINS: &[Builtin] = &[
@@ -37,32 +36,39 @@ pub const BUILTINS: &[Builtin] = &[
 /// `cd [folder]`: goes to a folder. Without one it goes home, and `cd -` goes back.
 fn cd(call: BuiltinCall) -> BuiltinResult {
     let arguments = texts(&call.arguments);
-    let environment = &mut call.shell.environment;
+    let shell = call.shell;
+    let environment = &shell.environment;
     let target = match arguments.as_slice() {
         [] => environment
             .home_folder()
-            .ok_or_else(|| ErrorKind::Builtin("cd: can't find your home folder".to_string()))?,
+            .ok_or_else(|| ErrorKind::Message("cd: can't find your home folder".to_string()))?,
         [argument] if argument == "-" => environment
             .get("OLDPWD")
             .map(PathBuf::from)
-            .ok_or_else(|| ErrorKind::Builtin("cd: there is no previous folder yet".to_string()))?,
+            .ok_or_else(|| ErrorKind::Message("cd: there is no previous folder yet".to_string()))?,
         [folder] => PathBuf::from(folder),
-        _ => return Err(ErrorKind::Builtin("cd: expected a single folder".to_string())),
+        _ => return Err(ErrorKind::Message("cd: expected a single folder".to_string())),
     };
 
-    // `None` if the current folder was deleted. Leaving it must still work.
-    let previous = std::env::current_dir().ok();
-    std::env::set_current_dir(&target)
-        .map_err(|error| ErrorKind::Builtin(format!("cd: {}: {error}", target.display())))?;
+    let folder = real_folder(&shell.find_path(&target))
+        .map_err(|error| ErrorKind::Message(format!("cd: {}: {}", target.display(), system_reason(&error))))?;
 
+    let previous = std::mem::replace(&mut shell.current_folder, folder.clone());
     // Other programs expect these two variables to follow the current folder.
-    if let Some(previous) = previous {
-        environment.set("OLDPWD", previous);
-    }
-    if let Ok(current) = std::env::current_dir() {
-        environment.set("PWD", current);
-    }
+    shell.environment.set("OLDPWD", previous);
+    shell.environment.set("PWD", folder);
     Ok(Value::Null)
+}
+
+/// The full path of a folder, without links or `..`. Fails if we can't go there.
+fn real_folder(path: &Path) -> std::io::Result<PathBuf> {
+    // Looking at the `.` inside it fails for a file, and without permission to enter.
+    path.join(".").metadata()?;
+    if cfg!(windows) {
+        // There, `canonicalize` gives paths like `\\?\C:\Users`, which many programs reject.
+        return std::path::absolute(path);
+    }
+    path.canonicalize()
 }
 
 /// `echo [text...]`: gives its arguments back as text, separated by spaces.
@@ -70,18 +76,18 @@ fn echo(call: BuiltinCall) -> BuiltinResult {
     Ok(Value::String(texts(&call.arguments).join(" ")))
 }
 
-/// `exit [code]`: closes the shell. The code is 0 (success) if left out.
+/// `exit [code]`: closes the shell, or only ends the block when it is inside a
+/// `spawn { ... }`. The code is 0 (success) if left out.
 fn exit(call: BuiltinCall) -> BuiltinResult {
     let code = match texts(&call.arguments).as_slice() {
         [] => 0,
         // `u8` holds 0 to 255, the exit codes that exist.
         [code] => code
             .parse::<u8>()
-            .map_err(|_| ErrorKind::Builtin(format!("exit: expected a code from 0 to 255, not `{code}`")))?,
-        _ => return Err(ErrorKind::Builtin("exit: expected a single code".to_string())),
+            .map_err(|_| ErrorKind::Message(format!("exit: expected a code from 0 to 255, not `{code}`")))?,
+        _ => return Err(ErrorKind::Message("exit: expected a single code".to_string())),
     };
-    background::kill_all();
-    std::process::exit(code.into());
+    Err(ErrorKind::Exit(code.into()))
 }
 
 /// `sleep <duration>`: waits, for example `sleep 500ms`. Without a unit, the number is in seconds.
@@ -91,7 +97,7 @@ fn sleep(call: BuiltinCall) -> BuiltinResult {
         _ => None,
     };
     let duration =
-        duration.ok_or_else(|| ErrorKind::Builtin("sleep: expected how long to wait, like `sleep 2s`".to_string()))?;
+        duration.ok_or_else(|| ErrorKind::Message("sleep: expected how long to wait, like `sleep 2s`".to_string()))?;
 
     // Waits in short steps, to notice Ctrl+C in between.
     let start = Instant::now();

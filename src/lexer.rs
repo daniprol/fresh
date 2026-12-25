@@ -355,21 +355,21 @@ impl<'source> Lexer<'source> {
     fn reject_bash_operator(&self) -> Result<()> {
         let rest = self.rest();
         if rest.starts_with("||") {
-            return Err(self.bash_only(
+            return Err(self.left_out(
                 "||",
                 "a failing command stops the script, unless it is inside `try { ... }`",
             ));
         }
         if rest.starts_with("&&") {
-            return Err(self.bash_only("&&", "use `;`, which already stops when a command fails"));
+            return Err(self.left_out("&&", "use `;`, which already stops when a command fails"));
         }
         if is_final_ampersand(rest) {
-            return Err(self.bash_only("&", "`spawn { ... }` runs commands in the background"));
+            return Err(self.left_out("&", "`spawn { ... }` runs commands in the background"));
         }
         if self.is_at_word_start() {
             for (operator, advice) in BASH_REDIRECTIONS {
                 if rest.starts_with(operator) {
-                    return Err(self.bash_only(operator, advice));
+                    return Err(self.left_out(operator, advice));
                 }
             }
         }
@@ -380,16 +380,16 @@ impl<'source> Lexer<'source> {
     fn reject_foreign_operator(&self) -> Result<()> {
         let rest = self.rest();
         if rest.starts_with("&&") {
-            return Err(self.bash_only("&&", "write `and`"));
+            return Err(self.left_out("&&", "write `and`"));
         }
         if rest.starts_with("||") {
-            return Err(self.bash_only("||", "write `or`"));
+            return Err(self.left_out("||", "write `or`"));
         }
         if rest.starts_with('!') && !rest.starts_with("!=") {
-            return Err(self.bash_only("!", "write `not`"));
+            return Err(self.left_out("!", "write `not`"));
         }
         if starts_with_variable(rest) || rest.starts_with("${") {
-            return Err(self.bash_only(
+            return Err(self.left_out(
                 "$",
                 "it marks variables in commands. In expressions, write only the name",
             ));
@@ -397,12 +397,12 @@ impl<'source> Lexer<'source> {
         Ok(())
     }
 
-    fn bash_only(&self, operator: &'static str, advice: &'static str) -> Error {
+    fn left_out(&self, syntax: &'static str, advice: &'static str) -> Error {
         let span = Span {
             start: self.position,
-            end: self.position + operator.len(),
+            end: self.position + syntax.len(),
         };
-        ErrorKind::BashOnly { operator, advice }.at(span)
+        ErrorKind::LeftOut { syntax, advice }.at(span)
     }
 
     fn peek(&self) -> Option<char> {
@@ -674,13 +674,13 @@ mod tests {
             ("cat << END", "<<"),
         ] {
             match command_error(source) {
-                ErrorKind::BashOnly { operator, .. } => assert_eq!(operator, expected),
+                ErrorKind::LeftOut { syntax, .. } => assert_eq!(syntax, expected),
                 other => panic!("unexpected error for {source:?}: {other:?}"),
             }
         }
         for (source, expected) in [("a && b", "&&"), ("a || b", "||"), ("!a", "!"), ("$a", "$")] {
             match expression_error(source) {
-                ErrorKind::BashOnly { operator, .. } => assert_eq!(operator, expected),
+                ErrorKind::LeftOut { syntax, .. } => assert_eq!(syntax, expected),
                 other => panic!("unexpected error for {source:?}: {other:?}"),
             }
         }

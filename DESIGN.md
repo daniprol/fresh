@@ -42,7 +42,7 @@ Take `ls -la | grep Cargo`:
   statement. `echo if` and `for.sh` are ordinary words.
 - **Redirections go at the end of the pipeline.** `<` feeds the first command, `>` takes the output of the last one, and
   `err>` and `all>` cover the errors of all of them.
-- **The syntax of bash that we leave out has its own error**, with what to write instead: `&&`, `2>`, `&`, `<<`...
+- **What we leave out has its own error**, with what to write instead: `&&`, `2>`, `&`, `<<`, `while`, `export`...
 
 ### Running commands
 
@@ -54,6 +54,10 @@ Take `ls -la | grep Cargo`:
   and `echo -n hi` is the Unix program. `ls -la`, `sort -n`, `sleep --help` and the `open -a` of macOS follow the same
   rule (`has_unix_twin` in `src/builtins/mod.rs`).
 - **Wildcards** skip hidden files. A pattern that matches nothing is passed on as typed, because URLs contain `?`.
+- **The current folder** also belongs to the shell (`current_folder` in `src/shell.rs`), not to its process, which has
+  only one for all threads. So a `cd` inside `spawn` or `parallel` doesn't move anything else. Always use
+  `shell.find_path` before opening a path from the code. An empty path stays an error: `cd $target; rm -r *` never runs
+  in the wrong folder because a variable was empty.
 - **Environment variables** live in the shell's own `Environment`, which every program receives. Changing the variables
   of the process itself is unsafe in Rust while other threads run. `with { ... }` changes some of them, runs the block,
   and puts those back, but keeps any other change, like the `PWD` of a `cd`.
@@ -69,6 +73,8 @@ Take `ls -la | grep Cargo`:
 - **`spawn`** runs its block in a thread, on a copy of the shell. Each program gets its own process group, so `kill()`
   also ends the programs that it started. It asks them to end, and forces them after two seconds. Everything in the
   background ends with the shell, so a script never leaves a server behind.
+- **`exit`** travels up like an error, which leaves every block and function, but `try` doesn't catch it. Inside `spawn`
+  it only ends that block.
 
 ### Showing errors
 
@@ -90,7 +96,8 @@ Take `ls -la | grep Cargo`:
   name inside it creates a variable of its own. `if`, `for` and other blocks have none of their own.
 - **A function made inside another one remembers its variables** as they were at that moment (a closure).
 - **Functions give values, and can also print.** `return` gives the value, and a function without one gives `null`. In
-  `report() | grep x`, the next command gets the value, or what the function printed if there is none.
+  `report() | grep x`, the next command gets the value, or what the function printed if there is none. If it did both,
+  the printed text is shown as usual. The same goes for `$(report())`.
 - **An arrow function** has an expression, a command or a block after its `=>`. A command gives what it prints, so
   `parallel(file => gzip $file)` works. Braces hold an object if they start like one (`{ name: ...`, `{}`), and
   otherwise a block.

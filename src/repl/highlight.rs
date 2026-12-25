@@ -39,11 +39,10 @@ fn colored_pieces(code: &str, shell: &Shell) -> Vec<ColoredPiece> {
         let is_call = code[span.end..].starts_with('(');
         let color = match highlight {
             Highlight::Command => {
-                let exists = if is_call {
-                    variables_in_code.contains(&text) || function_exists(text, shell)
-                } else {
-                    command_exists(text, &shell.environment)
-                };
+                // Functions can be called in both ways: `greet("Ada")` and `greet Ada`.
+                let exists = variables_in_code.contains(&text)
+                    || function_exists(text, shell)
+                    || !is_call && command_exists(text, shell);
                 if exists { GREEN } else { RED }
             }
             Highlight::Variable => {
@@ -151,6 +150,10 @@ mod tests {
     fn colors_calls() {
         assert_eq!(colors("first(3)")[0], ("first", "green"));
         assert_eq!(colors("gti(3)")[0], ("gti", "red"));
+        assert_eq!(
+            colors("fn greet(name) { ls }; greet Ada").last(),
+            Some(&("greet", "green"))
+        );
         assert_eq!(
             colors("double = n => n; double(4)"),
             [

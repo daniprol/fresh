@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::error::{ErrorKind, Result};
+use crate::error::{ErrorKind, Result, ResultWithoutPlace};
 use crate::exec;
 use crate::shell::Shell;
 use crate::streams::Stream;
@@ -61,11 +61,20 @@ pub fn start(shell: &Shell, run: impl FnOnce(&mut Shell) -> Result<()> + Send + 
     let thread_task = task.clone();
     let thread = std::thread::Builder::new().stack_size(crate::shell::STACK_SIZE);
     let started = thread.spawn(move || {
-        let result = run(&mut shell);
-        thread_task.end(result.err().map(|error| error.kind));
+        let failure = match run(&mut shell).map_err(|error| error.kind) {
+            // `exit` only ends this block, not the whole shell.
+            Ok(()) | Err(ErrorKind::Exit(0)) => None,
+            Err(ErrorKind::Exit(exit_code)) => Some(ErrorKind::CommandFailed {
+                name: "`exit`".to_string(),
+                exit_code,
+                stderr: String::new(),
+            }),
+            Err(failure) => Some(failure),
+        };
+        thread_task.end(failure);
     });
     if let Err(error) = started {
-        task.end(Some(ErrorKind::Value(format!("can't start a thread: {error}"))));
+        task.end(Some(ErrorKind::Message(format!("can't start a thread: {error}"))));
     }
     task
 }
@@ -100,7 +109,7 @@ impl BackgroundTask {
 
     /// Waits until the task has ended. Fails if the task failed, or if `shell` is
     /// interrupted.
-    pub fn wait(&self, shell: &Shell) -> std::result::Result<(), ErrorKind> {
+    pub fn wait(&self, shell: &Shell) -> ResultWithoutPlace<()> {
         let mut state = lock(&self.state);
         while !state.has_ended {
             shell.check_interrupted()?;

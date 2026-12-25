@@ -6,7 +6,7 @@ use super::expressions::{evaluate, evaluate_condition, evaluate_with_details};
 use super::{fields, operators, pipeline};
 use crate::ast::{AssignmentTarget, Expression, MatchArm, Pattern, Statement, Step};
 use crate::builtins::input;
-use crate::error::{Error, ErrorKind, Result, Span};
+use crate::error::{Error, ErrorKind, Result, ResultWithoutPlace, Span};
 use crate::expand::text_in_command;
 use crate::shell::Shell;
 use crate::value::{Function, PipelineData, Value};
@@ -104,17 +104,17 @@ fn assign(target: &AssignmentTarget, value: Value, shell: &mut Shell) -> Result<
 }
 
 /// Environment variables are always text: `env.PORT = 3000` stores `"3000"`.
-fn set_environment_variable(name: &str, value: Value, shell: &mut Shell) -> std::result::Result<(), ErrorKind> {
+fn set_environment_variable(name: &str, value: Value, shell: &mut Shell) -> ResultWithoutPlace<()> {
     // The operating system can't store such names.
     if name.is_empty() || name.contains(['=', '\0']) {
-        return Err(ErrorKind::Value(format!(
+        return Err(ErrorKind::Message(format!(
             "`{name}` can't be the name of an environment variable"
         )));
     }
     let text = match value.without_details()? {
         value @ (Value::Null | Value::List(_) | Value::Function(_) | Value::Process(_)) => {
             let message = format!("an environment variable must be text, not {}", value.type_name());
-            return Err(ErrorKind::Value(message));
+            return Err(ErrorKind::Message(message));
         }
         other => text_in_command(&other),
     };
@@ -178,7 +178,8 @@ fn run_try(body: &[Statement], error_name: Option<&str>, handler: &[Statement], 
     let error = match result {
         Ok(flow) => return Ok(flow),
         // Ctrl+C stops everything. Otherwise a `try` in a loop could never be stopped.
-        Err(error) if error.kind == ErrorKind::Interrupted => return Err(error),
+        // `exit` does too.
+        Err(error) if matches!(error.kind, ErrorKind::Interrupted | ErrorKind::Exit(_)) => return Err(error),
         Err(error) => error,
     };
     shell.check_interrupted().map_err(|kind| kind.at(error.span))?;

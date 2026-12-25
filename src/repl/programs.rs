@@ -9,31 +9,31 @@ use std::env::consts::EXE_SUFFIX; // `.exe` on Windows, and empty elsewhere.
 use std::path::{Path, PathBuf};
 
 use crate::builtins;
-use crate::env::Environment;
 use crate::expand::split_home_folder;
+use crate::shell::Shell;
 
 /// Whether a command with this name, or a program at this path, exists.
-pub fn command_exists(name: &str, environment: &Environment) -> bool {
+pub fn command_exists(name: &str, shell: &Shell) -> bool {
     // A name with a `/` is a path, like `./build.sh`. It isn't searched in `PATH`.
     if name.contains('/') {
-        return is_program(&expand_home(name, environment));
+        return is_program(&find_path_from_home(name, shell));
     }
     let file_name = format!("{name}{EXE_SUFFIX}");
     builtins::names().any(|builtin| builtin == name)
-        || program_folders(environment)
+        || program_folders(shell)
             .iter()
             .any(|folder| is_program(&folder.join(&file_name)))
 }
 
 /// The commands whose name starts with `prefix`, sorted and without repetitions.
-pub fn commands_starting_with(prefix: &str, environment: &Environment) -> BTreeSet<String> {
+pub fn commands_starting_with(prefix: &str, shell: &Shell) -> BTreeSet<String> {
     let mut commands = BTreeSet::new();
     for name in builtins::names() {
         if name.starts_with(prefix) {
             commands.insert(name.to_string());
         }
     }
-    for folder in program_folders(environment) {
+    for folder in program_folders(shell) {
         // `PATH` often lists folders that don't exist.
         let Ok(files) = folder.read_dir() else { continue };
         for file in files.flatten() {
@@ -49,11 +49,11 @@ pub fn commands_starting_with(prefix: &str, environment: &Environment) -> BTreeS
     commands
 }
 
-/// The path with a `~` at the start replaced by the home folder.
-pub fn expand_home(path: &str, environment: &Environment) -> PathBuf {
-    match split_home_folder(path, environment) {
+/// Where a path is. It can start with `~`.
+pub fn find_path_from_home(path: &str, shell: &Shell) -> PathBuf {
+    match split_home_folder(path, &shell.environment) {
         Some((home, after_tilde)) => PathBuf::from(home + after_tilde),
-        None => PathBuf::from(path),
+        None => shell.find_path(path),
     }
 }
 
@@ -76,8 +76,8 @@ pub fn is_program(path: &Path) -> bool {
 }
 
 /// The folders in the `PATH` variable.
-fn program_folders(environment: &Environment) -> Vec<PathBuf> {
-    match environment.get("PATH") {
+fn program_folders(shell: &Shell) -> Vec<PathBuf> {
+    match shell.environment.get("PATH") {
         Some(path) => std::env::split_paths(path).collect(),
         None => Vec::new(),
     }

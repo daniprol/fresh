@@ -44,6 +44,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
+use crate::error::{ErrorKind, system_reason};
 use crate::shell::{STACK_SIZE, Shell};
 
 /// An ergonomic, user-friendly shell.
@@ -87,7 +88,7 @@ fn run(command_line: CommandLine) -> i32 {
         return match std::fs::read_to_string(&path) {
             Ok(source) => run_source(&name, &source, &mut shell),
             Err(error) => {
-                eprintln!("fresh: can't read {name}: {error}");
+                eprintln!("fresh: can't read {name}: {}", system_reason(&error));
                 127
             }
         };
@@ -103,7 +104,7 @@ fn run(command_line: CommandLine) -> i32 {
     }
 
     match repl::run(&mut shell) {
-        Ok(()) => 0,
+        Ok(exit_code) => exit_code,
         Err(error) => {
             eprintln!("fresh: {error}");
             1
@@ -117,6 +118,9 @@ fn run_source(name: &str, source: &str, shell: &mut Shell) -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
+            if let ErrorKind::Exit(exit_code) = error.kind {
+                return exit_code;
+            }
             report::show_script_error(&error, name, source);
             error.exit_code()
         }

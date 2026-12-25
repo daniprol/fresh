@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use super::input::read_list;
 use super::lists::{check_can_sort, sort_order};
 use super::{Builtin, BuiltinCall, BuiltinResult};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace};
 use crate::eval::call_function;
 use crate::shell::STACK_SIZE;
 use crate::value::{Function, Value};
@@ -48,7 +48,7 @@ fn filter(call: BuiltinCall) -> BuiltinResult {
                     "filter: the function must give true or false, not {}",
                     other.type_name()
                 );
-                return Err(ErrorKind::Builtin(message));
+                return Err(ErrorKind::Message(message));
             }
         }
     }
@@ -77,7 +77,7 @@ fn parallel(call: BuiltinCall) -> BuiltinResult {
     let _ = rayon::ThreadPoolBuilder::new().stack_size(STACK_SIZE).build_global();
     // `into_par_iter` (from the `rayon` crate) spreads the items over threads.
     // Collecting into a `Result` gives the list, or an error if any call failed.
-    let results: Result<Vec<Value>, ErrorKind> = items
+    let results: ResultWithoutPlace<Vec<Value>> = items
         .into_par_iter()
         .map(|item| call_function(&function, vec![item], &mut shell.clone()))
         .collect();
@@ -91,7 +91,7 @@ fn sort_by(call: BuiltinCall) -> BuiltinResult {
         [Value::String(_)] => None,
         _ => {
             let message = "sort-by: expected a field or a function, like `sort-by(size)`".to_string();
-            return Err(ErrorKind::Builtin(message));
+            return Err(ErrorKind::Message(message));
         }
     };
 
@@ -111,10 +111,10 @@ fn sort_by(call: BuiltinCall) -> BuiltinResult {
 }
 
 /// The only argument of these commands, or an error with an example of how to use them.
-fn function_argument(command: &str, arguments: &[Value], example: &str) -> Result<Function, ErrorKind> {
+fn function_argument(command: &str, arguments: &[Value], example: &str) -> ResultWithoutPlace<Function> {
     match arguments {
         [Value::Function(function)] => Ok(function.clone()),
-        _ => Err(ErrorKind::Builtin(format!(
+        _ => Err(ErrorKind::Message(format!(
             "{command}: expected a function, like `{command}({example})`"
         ))),
     }

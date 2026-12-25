@@ -25,17 +25,15 @@ use rustyline::history::DefaultHistory;
 use rustyline::{CompletionType, Config, Editor};
 
 use self::line_helper::LineHelper;
+use crate::error::{Error, ErrorKind, INTERRUPTED_EXIT_CODE};
 use crate::shell::Shell;
 use crate::{eval, parser, report};
 
 /// The file in the home folder that remembers the lines you typed.
 const HISTORY_FILE: &str = ".fresh_history";
 
-/// The exit code of a program that was ended with Ctrl+C.
-const CTRL_C_EXIT_CODE: i32 = 130;
-
-/// Runs the interactive shell until `exit` or Ctrl+D.
-pub fn run(shell: &mut Shell) -> rustyline::Result<()> {
+/// Runs the interactive shell until `exit` or Ctrl+D. Returns its exit code.
+pub fn run(shell: &mut Shell) -> rustyline::Result<i32> {
     // Tab completes as far as it can, and then lists what is possible.
     let config = Config::builder()
         .completion_type(CompletionType::List)
@@ -53,12 +51,12 @@ pub fn run(shell: &mut Shell) -> rustyline::Result<()> {
     loop {
         // A new copy each time, because the last line may have changed something.
         editor.set_helper(Some(LineHelper::new(shell.clone())));
-        let line = match editor.readline(&prompt::prompt(&shell.environment, last_exit_code)) {
+        let line = match editor.readline(&prompt::prompt(shell, last_exit_code)) {
             Ok(line) => line,
             // Ctrl+C drops the line and starts a new one.
             Err(ReadlineError::Interrupted) => continue,
             // Ctrl+D closes the shell.
-            Err(ReadlineError::Eof) => return Ok(()),
+            Err(ReadlineError::Eof) => return Ok(0),
             Err(error) => return Err(error),
         };
         if line.trim().is_empty() {
@@ -71,22 +69,25 @@ pub fn run(shell: &mut Shell) -> rustyline::Result<()> {
             // shell. Not being able to save it is no reason to stop working.
             let _ = editor.append_history(path);
         }
-        last_exit_code = run_line(&line, shell);
+        let result = parser::parse(&line).and_then(|program| eval::run_program(&program, shell));
+        last_exit_code = match result {
+            Ok(()) => 0,
+            Err(error) => {
+                if let ErrorKind::Exit(exit_code) = error.kind {
+                    return Ok(exit_code);
+                }
+                show_error(&error, &line);
+                error.exit_code()
+            }
+        };
     }
 }
 
-/// Runs one line and returns its exit code.
-fn run_line(line: &str, shell: &mut Shell) -> i32 {
-    let result = parser::parse(line).and_then(|program| eval::run_program(&program, shell));
-    let Err(error) = result else {
-        return 0;
-    };
-    let exit_code = error.exit_code();
-    if exit_code == CTRL_C_EXIT_CODE {
+fn show_error(error: &Error, line: &str) {
+    if error.exit_code() == INTERRUPTED_EXIT_CODE {
         // The terminal shows `^C` where the cursor was. Leave that line behind.
         println!();
     } else {
-        report::show_prompt_error(&error, line);
+        report::show_prompt_error(error, line);
     }
-    exit_code
 }
