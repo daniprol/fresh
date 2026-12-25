@@ -2,25 +2,25 @@
 //!
 //! What happens to a line of code, and where:
 //!
-//! | File         | Job                                                       |
-//! |--------------|-----------------------------------------------------------|
-//! | `main.rs`    | the command line: prompt, script or `-c`                  |
-//! | `repl/`      | the interactive prompt: colors, suggestions, completion   |
-//! | `lexer.rs`   | code to tokens                                            |
-//! | `parser/`    | tokens to a syntax tree                                   |
-//! | `ast.rs`     | the types of that tree                                    |
-//! | `eval/`      | runs the tree                                             |
-//! | `expand.rs`  | `~` and wildcards like `*.log`                            |
-//! | `builtins/`  | the commands inside the shell, like `cd`                  |
-//! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |
-//! | `background.rs` | `spawn { ... }`                                        |
-//! | `streams.rs` | where output goes: the terminal, a file or a variable     |
-//! | `value.rs`   | the data that goes through pipelines                      |
-//! | `shell.rs`   | what the shell remembers, like variables                  |
-//! | `table.rs`   | shows that data to people                                 |
-//! | `env.rs`     | environment variables                                     |
-//! | `error.rs`   | everything that can go wrong                              |
-//! | `report.rs`  | shows an error and its place in the code                  |
+//! | File            | Job                                                     |
+//! |-----------------|---------------------------------------------------------|
+//! | `main.rs`       | the command line: prompt, script or `-c`                |
+//! | `repl/`         | the interactive prompt: colors, suggestions, completion |
+//! | `lexer.rs`      | code to tokens                                          |
+//! | `parser/`       | tokens to a syntax tree                                 |
+//! | `ast.rs`        | the types of that tree                                  |
+//! | `eval/`         | runs the tree                                           |
+//! | `expand.rs`     | `~` and wildcards like `*.log`                          |
+//! | `builtins/`     | the commands inside the shell, like `cd`                |
+//! | `exec.rs`       | external programs: starting, pipes, waiting, Ctrl+C     |
+//! | `background.rs` | `spawn { ... }`                                         |
+//! | `streams.rs`    | where output goes: the terminal, a file or a variable   |
+//! | `value.rs`      | the data that goes through pipelines                    |
+//! | `shell.rs`      | what the shell remembers, like variables                |
+//! | `table.rs`      | shows that data to people                               |
+//! | `env.rs`        | environment variables                                   |
+//! | `error.rs`      | everything that can go wrong                            |
+//! | `report.rs`     | shows an error and its place in the code                |
 
 mod ast;
 mod background;

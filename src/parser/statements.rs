@@ -194,7 +194,7 @@ impl Parser<'_> {
     fn parse_function_declaration(&mut self) -> Result<Statement> {
         self.expect_keyword("fn")?;
         let name = self.parse_new_name("the name of the function")?;
-        let parameters = self.parse_items("(", ")", Parser::parse_parameter)?;
+        let parameters = self.parse_parameter_list()?;
         let body = self.parse_function_block()?;
         let definition = FunctionDefinition {
             name: Some(name.clone()),

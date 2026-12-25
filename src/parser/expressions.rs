@@ -294,13 +294,29 @@ impl Parser<'_> {
     /// `x` or `(x, y)`
     fn parse_parameters(&mut self) -> Result<Vec<Parameter>> {
         if self.peek_token()?.is("(") {
-            return self.parse_items("(", ")", Parser::parse_parameter);
+            return self.parse_parameter_list();
         }
         Ok(vec![self.parse_parameter()?])
     }
 
+    /// `(target, branch = "main")`
+    pub(super) fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>> {
+        let opening = self.peek_token()?;
+        let parameters = self.parse_items("(", ")", Parser::parse_parameter)?;
+        for (index, parameter) in parameters.iter().enumerate() {
+            let earlier = &parameters[..index];
+            if earlier.iter().any(|other| other.name == parameter.name) {
+                return Err(ErrorKind::RepeatedParameter(parameter.name.clone()).at(opening.span));
+            }
+            if parameter.default.is_none() && earlier.iter().any(|other| other.default.is_some()) {
+                return Err(ErrorKind::ParameterAfterDefault(parameter.name.clone()).at(opening.span));
+            }
+        }
+        Ok(parameters)
+    }
+
     /// `branch` or `branch = "main"`
-    pub(super) fn parse_parameter(&mut self) -> Result<Parameter> {
+    fn parse_parameter(&mut self) -> Result<Parameter> {
         let name = self.parse_new_name("the name of a parameter")?;
         let default = if self.accept("=")? {
             Some(self.parse_expression()?)
@@ -542,6 +558,11 @@ mod tests {
         assert_eq!(error("x = git status"), ErrorKind::CommandAfterEquals);
         assert_eq!(error("DEBUG=1 npm start"), ErrorKind::CommandAfterEquals);
         assert_eq!(error("not = 5"), ErrorKind::ReservedWord("not".to_string()));
+        assert_eq!(error("fn f(a, a) { }"), ErrorKind::RepeatedParameter("a".to_string()));
+        assert_eq!(
+            error("fn f(a = 1, b) { }"),
+            ErrorKind::ParameterAfterDefault("b".to_string())
+        );
         assert_eq!(error("echo \"open ${a}"), ErrorKind::UnclosedQuote('"'));
         for source in [
             "x = (1 + 2",

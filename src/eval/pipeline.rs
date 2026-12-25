@@ -256,8 +256,16 @@ fn run_command(
     }
 
     let arguments = expand::to_program_arguments(&words).map_err(|kind| kind.at(command.span))?;
-    let program = exec::start_program(&name, &arguments, input, feeds_next_stage, shell, command)?;
-    Ok(Started::Running(program))
+    match exec::start_program(&name, &arguments, input, feeds_next_stage, shell, command) {
+        Ok(program) => Ok(Started::Running(program)),
+        // Someone who types `x` to see a variable gets a better answer.
+        Err(error)
+            if error.kind == ErrorKind::CommandNotFound(name.clone()) && shell.variables.get(&name).is_some() =>
+        {
+            Err(ErrorKind::VariableAsCommand(name).at(error.span))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 // --- Redirections ---

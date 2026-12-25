@@ -142,3 +142,38 @@ fn errors_point_at_the_mistake() {
     type_and_expect(&mut shell, "echo hi | gti", "command not found: gti");
     shell.exp_string("^^^").unwrap();
 }
+
+#[test]
+fn ctrl_c_ends_a_loop() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    // Nothing here is a program that Ctrl+C could end, and `try` doesn't catch it.
+    type_and_expect(
+        &mut shell,
+        "echo ready | rev; for i in 1..1000000000 { try { x = i } catch { } }",
+        "ydaer",
+    );
+    shell.send_control('c').unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "echo alive | rev", "evila");
+}
+
+#[test]
+fn blocks_continue_until_they_are_closed() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    shell.send_line("fn greet(name) {").unwrap();
+    shell.send_line("echo $name | rev").unwrap();
+    shell.send_line("}").unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "greet olleh", "hello");
+}
+
+#[test]
+fn errors_show_the_code_of_a_function_from_an_earlier_line() {
+    let home = TempDir::new().unwrap();
+    let mut shell = start_shell(&home);
+    shell.send_line("fn broken() { x = 1 / 0 }").unwrap();
+    wait_for_prompt(&mut shell);
+    type_and_expect(&mut shell, "broken()", "x = 1 / 0");
+}

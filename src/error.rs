@@ -82,6 +82,12 @@ pub enum ErrorKind {
     #[error("`return` only works inside a function")]
     ReturnOutsideFunction,
 
+    #[error("there are two parameters called `{0}`")]
+    RepeatedParameter(String),
+
+    #[error("`{0}` needs a default value too, or a place before the parameters that have one")]
+    ParameterAfterDefault(String),
+
     #[error("this can never run, because `{0}` already fits any value. Text needs quotes, like \"{0}\"")]
     UnreachableArm(String),
 
@@ -99,7 +105,7 @@ pub enum ErrorKind {
     },
 
     // --- An expression could not be evaluated. ---
-    #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\"")]
+    #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\", and a command needs `$({0})`")]
     UnknownVariable(String),
 
     #[error("there is no function or built-in command called `{0}`")]
@@ -115,6 +121,9 @@ pub enum ErrorKind {
     // --- A command could not be started, or it failed. ---
     #[error("command not found: {0}")]
     CommandNotFound(String),
+
+    #[error("`{0}` is a variable, not a command. To see it, write `${0}`")]
+    VariableAsCommand(String),
 
     #[error("cannot run {name}: {reason}")]
     CannotRun { name: String, reason: String },
@@ -169,7 +178,7 @@ impl Error {
         match &self.kind {
             ErrorKind::CommandFailed { exit_code, .. } => *exit_code,
             ErrorKind::Interrupted => INTERRUPTED_EXIT_CODE,
-            ErrorKind::CommandNotFound(_) => 127,
+            ErrorKind::CommandNotFound(_) | ErrorKind::VariableAsCommand(_) => 127,
             ErrorKind::CannotRun { .. } => 126,
             ErrorKind::Builtin(_)
             | ErrorKind::Value(_)
