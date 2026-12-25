@@ -21,15 +21,18 @@ use crate::error::Span;
 use crate::value::Value;
 
 /// A whole script, or one line typed at the prompt.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Program {
-    pub statements: Vec<Statement>,
+    pub statements: Block,
 }
+
+/// The statements inside `{ ... }`.
+pub type Block = Vec<Statement>;
 
 /// One instruction.
 ///
 /// An `enum` is exactly one of its variants, each with its own data.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
     Pipeline(Pipeline),
     /// `x = 5` or `users[0].name = "Ada"`
@@ -37,12 +40,69 @@ pub enum Statement {
         target: AssignmentTarget,
         value: Expression,
     },
+    /// `if count > 10 { ... } else { ... }`
+    If {
+        condition: Expression,
+        then: Block,
+        /// Empty when there is no `else`. An `else if` is an `if` inside this block.
+        otherwise: Block,
+    },
+    /// `for host in hosts { ... }`
+    For {
+        variable: String,
+        items: Expression,
+        body: Block,
+    },
+    /// `match extension { "jpg" | "png" => ..., _ => ... }`
+    Match {
+        value: Expression,
+        arms: Vec<MatchArm>,
+    },
+    /// `fn deploy(target) { ... }`
+    Function {
+        name: String,
+        definition: Arc<FunctionDefinition>,
+    },
+    /// `return total`, or `return` alone, which gives `null`.
+    Return(Option<Expression>),
+    /// `try { ... } catch (err) { ... }`
+    Try {
+        body: Block,
+        /// The name between the parentheses, if there is one.
+        error_name: Option<String>,
+        handler: Block,
+    },
+    /// `with { DEBUG: "1" } { ... }`
+    With {
+        variables: Vec<(String, Expression)>,
+        body: Block,
+        /// Where the variables are, for errors about them.
+        span: Span,
+    },
+}
+
+/// `"jpg" | "png" => echo "Image"`
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchArm {
+    /// The arm runs if any of them fits.
+    pub patterns: Vec<Pattern>,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pattern {
+    /// `"jpg"`, `5` or `null`: fits only that value.
+    Value(Expression),
+    /// `other`: fits any value, and keeps it in a variable with this name.
+    Name(String),
+    /// `_`: fits any value.
+    Anything,
 }
 
 /// What is on the left of the `=`: a variable, or a place inside it.
 ///
 /// `users[0].name` is the variable `users` with the steps `[0]` and `.name`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AssignmentTarget {
     pub variable: String,
     pub steps: Vec<Step>,
@@ -50,7 +110,7 @@ pub struct AssignmentTarget {
 }
 
 /// One step into a value.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     /// `.name`
     Field(String),
@@ -59,12 +119,34 @@ pub enum Step {
 }
 
 /// Stages joined by `|`. A single command is a pipeline with one stage.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pipeline {
     pub stages: Vec<Stage>,
+    pub redirections: Vec<Redirection>,
 }
 
-#[derive(Debug, PartialEq)]
+/// `> build.log`
+#[derive(Debug, Clone, PartialEq)]
+pub struct Redirection {
+    pub kind: RedirectionKind,
+    pub file: Word,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RedirectionKind {
+    /// `> file`: write the output to a file, replacing what it had.
+    Output,
+    /// `>> file`: add the output to the end of a file.
+    AppendOutput,
+    /// `err> file`
+    Errors,
+    /// `all> file`: both the output and the errors.
+    All,
+    /// `< file`
+    Input,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
     /// `grep -i error`
     Command(Command),
@@ -73,7 +155,7 @@ pub enum Stage {
 }
 
 /// A command and its arguments, like `git commit -m "First version"`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     pub name: Word,
     pub arguments: Vec<Word>,
@@ -158,6 +240,10 @@ pub enum ExpressionKind {
     },
     /// `file => file.size > 1mb`
     Function(Arc<FunctionDefinition>),
+    /// `$(git branch --show-current)`
+    CommandOutput(Box<Pipeline>),
+    /// `spawn { npm run dev }`
+    Spawn(Arc<Block>),
 }
 
 /// A piece of `"Hello ${name}"`.
@@ -192,13 +278,30 @@ pub enum BinaryOperator {
 }
 
 /// A function as written in the code.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDefinition {
+    /// `None` for arrow functions.
+    pub name: Option<String>,
     pub parameters: Vec<Parameter>,
-    pub body: Expression,
+    pub body: FunctionBody,
+    /// The code this function comes from. At the prompt, every line is a separate
+    /// piece of code, and an error has to show the one with the function.
+    pub source: Arc<str>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
+pub enum FunctionBody {
+    /// `file => file.size > 1mb`
+    Expression(Expression),
+    /// `file => rm $file`
+    Command(Pipeline),
+    /// `fn clean() { ... }` or `file => { ... }`
+    Block(Block),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub name: String,
+    /// The value after the `=` in `branch = "main"`.
+    pub default: Option<Expression>,
 }

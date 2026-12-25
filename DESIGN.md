@@ -23,7 +23,8 @@ Take `ls -la | grep Cargo`:
 - **Three modes.** `a-b` is one word in a command, a subtraction in an expression, and just text inside `"..."`. Only the
   parser knows which one it is reading, so the lexer never splits the code up front. The parser asks for the next token
   in the mode it needs, and peeking rewinds the lexer instead of storing a token.
-- **Statements end** at a newline or a `;`. A line continues after a final `|` or `\`, and inside open quotes.
+- **Statements end** at a newline or a `;`. A line continues after a final `|` or `\`, inside open quotes, and until
+  every bracket is closed. `else` and `catch` can start a new line after the `}`.
 - **Comments** start with `#` or `//` at the start of a word. `issue#12` and `http://...` are ordinary words.
 - **In a command, everything is text unless marked.** A word may contain any character except spaces and
   `| ; " ' $ ( ) { } < >`, and quotes or a `\` protect those too. Parts written together form one word:
@@ -37,12 +38,16 @@ Take `ls -la | grep Cargo`:
 - **Inside brackets, newlines mean nothing.** Elsewhere they end the statement, except after an operator.
 - **Braces without spaces are text**, because programs use them: `stash@{0}`, `find . -exec rm {} +`. A block needs
   spaces inside its braces: `{ ls }`.
-- **Not built yet means an error**, never text passed to a program by accident.
+- **Keywords** (`if`, `for`, `fn`, `match`, `try`, `with`, `return`) only count as a whole word at the start of a
+  statement. `echo if` and `for.sh` are ordinary words.
+- **Redirections go at the end of the pipeline.** `<` feeds the first command, `>` takes the output of the last one, and
+  `err>` and `all>` cover the errors of all of them.
+- **The syntax of bash that we leave out has its own error**, with what to write instead: `&&`, `2>`, `&`, `<<`...
 
 ### Running commands
 
 - **A failing command is an error**, like an exception. It stops the script, or the rest of the line at the prompt, and
-  `try`/`catch` will catch it. There is no `&&` or `||`.
+  `try`/`catch` catches it. There is no `&&` or `||`.
 - **Any stage can fail a pipeline.** The one exception is a program that was cut short because the next one stopped
   reading, like `yes` in `yes | head -1`.
 - **Built-ins win over programs with the same name, except when the first argument is a flag.** `echo hi` is built in
@@ -50,10 +55,20 @@ Take `ls -la | grep Cargo`:
   rule (`has_unix_twin` in `src/builtins/mod.rs`).
 - **Wildcards** skip hidden files. A pattern that matches nothing is passed on as typed, because URLs contain `?`.
 - **Environment variables** live in the shell's own `Environment`, which every program receives. Changing the variables
-  of the process itself is unsafe in Rust while other threads run, and a copy also makes `with { ... }` simple: change
-  it, run the block, and put the old one back.
-- **Ctrl+C** ends the running programs, never the shell. The commands then count as failed (code 130), which stops a
-  script. Loops, when they exist, will also have to stop when no program is running.
+  of the process itself is unsafe in Rust while other threads run. `with { ... }` changes some of them, runs the block,
+  and puts those back, but keeps any other change, like the `PWD` of a `cd`.
+- **Ctrl+C** ends the running programs, never the shell. It stops the whole script or line, also in a loop that runs no
+  program, and `try` doesn't catch it. Otherwise, a `try` inside a loop could never be stopped.
+- **Where output goes** is part of the shell's state (`src/streams.rs`): the terminal, a file or a capture. `ls > a.txt`
+  changes it while `ls` runs, so it works the same for programs, built-ins and functions.
+- **`$(...)`** gives the data of a built-in as it is, and text for anything else, without the newlines at its end. The text
+  also has `.stdout`, `.stderr` and `.code`. A command that fails inside is only an error when its text is used, so
+  `result = $(npm test)` lets you look at `result.code`, and `echo $(npm test)` stops.
+- **`err.stderr`**: inside `try` and `$(...)`, the errors of programs go through the shell, which shows them and keeps a
+  copy. The error of a built-in is not output but an exception, so `err>` doesn't hide it. Use `try`.
+- **`spawn`** runs its block in a thread, on a copy of the shell. Each program gets its own process group, so `kill()`
+  also ends the programs that it started. It asks them to end, and forces them after two seconds. Everything in the
+  background ends with the shell, so a script never leaves a server behind.
 
 ### Showing errors
 
@@ -74,13 +89,22 @@ Take `ls -la | grep Cargo`:
 - **Variables follow Python's rules.** A function has its own variables. It can read the global ones, but assigning to a
   name inside it creates a variable of its own. `if`, `for` and other blocks have none of their own.
 - **A function made inside another one remembers its variables** as they were at that moment (a closure).
+- **Functions give values, and can also print.** `return` gives the value, and a function without one gives `null`. In
+  `report() | grep x`, the next command gets the value, or what the function printed if there is none.
+- **An arrow function** has an expression, a command or a block after its `=>`. A command gives what it prints, so
+  `parallel(file => gzip $file)` works. Braces hold an object if they start like one (`{ name: ...`, `{}`), and
+  otherwise a block.
+- **`match`** compares with `==`, from top to bottom. A name fits any value and keeps it, as in Rust and Python. If no
+  arm fits, nothing happens.
+- **`for`** goes through a list, a range, or the lines of a text. It is the only loop.
 - **Nothing is converted silently.** `"5" + 1` and `1kb > 5` are errors, `"1" == 1` is false, and conditions must be
   `true` or `false`.
 - **`5 / 2` is 2.5 and `6 / 2` is the whole number 3.** Sizes and durations are never negative.
 - **`not a == b` means `not (a == b)`**, as in Python. The original grammar binds `not` tighter.
 - **`1..10` includes 10**, and a range that would count down is empty. So `1..count` does nothing when `count` is 0.
-- **Calls** look for a function of the user first, and then for a built-in. `sort-by(size)` is the one place where a lone
-  name means a field, unless it is a function. What comes from a `|` is the first argument of a user's function.
+- **Calls** look for a function of the user first, and then for a built-in. `greet Ada` calls a function like a command.
+  What comes from a `|` is the first argument of a user's function. `sort-by(size)` is the one place where a lone name
+  means a field, unless it is a function.
 - **As an argument**, a file from `ls` becomes its path, and a list becomes one argument per item. `null` is an error for
   a program, because the text "null" would be a bad surprise.
 - **`env.NAME` is `null` when it isn't set.** Any other missing field is an error.
@@ -118,14 +142,3 @@ Take `ls -la | grep Cargo`:
 
 A built-in is one function in `src/builtins/`: it receives a `BuiltinCall` (arguments, input and the shell) and returns
 a `Value` or an error message. Each file lists its own commands in `BUILTINS`, and `mod.rs` lists the files.
-
-## Open questions
-
-The original specification leaves these open, or its grammar and examples disagree. Each has a suggested answer, to be
-confirmed by the change that builds it.
-
-| Question | Suggestion |
-|---|---|
-| `$(cmd)` has `.code`, but a failing command is an error | Inside `$(...)`, a failure is stored in `.code` instead |
-| Is a name in a `match` pattern compared, or does it catch any value? | It catches any value, as in Rust and Python |
-| `err.stderr` in a `catch`, when errors normally go straight to the terminal | Inside `try`, copy them while still showing them |

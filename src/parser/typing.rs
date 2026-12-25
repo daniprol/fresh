@@ -148,6 +148,25 @@ mod tests {
     }
 
     #[test]
+    fn finds_keywords_and_blocks() {
+        assert_eq!(
+            pieces("if x { ls > a.txt }"),
+            [
+                ("if", Keyword),
+                ("x", Variable),
+                ("{", Operator),
+                ("ls", Command),
+                (">", Operator),
+                ("a.txt", Argument),
+                ("}", Operator),
+            ]
+        );
+        // Only a whole word at the start of a statement is a keyword.
+        assert_eq!(pieces("echo if"), [("echo", Command), ("if", Argument)]);
+        assert_eq!(pieces("for.sh"), [("for.sh", Command)]);
+    }
+
+    #[test]
     fn looks_inside_text() {
         assert_eq!(
             pieces("echo \"a ${b}\""),
@@ -189,6 +208,13 @@ mod tests {
         };
         assert_eq!(find("git sta"), Some(("sta".to_string(), Some("git".to_string()))));
         assert_eq!(find("ls | gr"), Some(("gr".to_string(), None)));
+        assert_eq!(
+            find("x = $(git sta"),
+            Some(("sta".to_string(), Some("git".to_string())))
+        );
+        assert_eq!(find("if x { gi"), Some(("gi".to_string(), None)));
+        // The file of a redirection is completed like an argument.
+        assert_eq!(find("ls > no"), Some(("no".to_string(), Some(">".to_string()))));
         assert_eq!(find("x = 5"), None);
     }
 }

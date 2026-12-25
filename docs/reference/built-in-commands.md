@@ -1,32 +1,30 @@
 ---
-description: Every command built into fresh, with its signature, an example and the phase it arrives in.
+description: Every command built into fresh, with its signature and an example.
 ---
 
 # Built-in commands
 
 These commands are part of fresh itself. Anything else you type runs as an external program.
 
-fresh is built in [four phases](../roadmap.md). All of these commands work today.
-
-| Command | What it does | Phase |
-| --- | --- | --- |
-| [`cd`](#cd) | Change the current folder | 1, available |
-| [`echo`](#echo) | Print text | 1, available |
-| [`exit`](#exit) | Leave the shell | 1, available |
-| [`sleep`](#sleep) | Wait | 2, available |
-| [`ls`](#ls) | List files as a table | 2, available |
-| [`open`](#open) | Read a file | 2, available |
-| [`filter`](#filter) | Keep matching items | 2, available |
-| [`map`](#map) | Transform each item | 2, available |
-| [`sort`](#sort) | Sort a list | 2, available |
-| [`reverse`](#reverse) | Turn a list around | 2, available |
-| [`sort-by`](#sort-by) | Sort a table by a field | 2, available |
-| [`first`, `last`](#first-and-last) | Keep the first or last items | 2, available |
-| [`parallel`](#parallel) | Run a function on many items at once | 3, available |
-| [`from`](#from) | Turn text into data | 3, available |
-| [`to`](#to) | Turn data into text | 3, available |
-| [`detect columns`](#detect-columns) | Turn aligned columns into a table | 3, available |
-| [`parse`](#parse) | Extract fields from each line | 3, available |
+| Command | What it does |
+| --- | --- |
+| [`cd`](#cd) | Change the current folder |
+| [`echo`](#echo) | Print text |
+| [`exit`](#exit) | Leave the shell |
+| [`sleep`](#sleep) | Wait |
+| [`ls`](#ls) | List files as a table |
+| [`open`](#open) | Read a file |
+| [`filter`](#filter) | Keep matching items |
+| [`map`](#map) | Transform each item |
+| [`sort`](#sort) | Sort a list |
+| [`reverse`](#reverse) | Turn a list around |
+| [`sort-by`](#sort-by) | Sort a table by a field |
+| [`first`, `last`](#first-and-last) | Keep the first or last items |
+| [`parallel`](#parallel) | Run a function on many items at once |
+| [`from`](#from) | Turn text into data |
+| [`to`](#to) | Turn data into text |
+| [`detect columns`](#detect-columns) | Turn aligned columns into a table |
+| [`parse`](#parse) | Extract fields from each line |
 
 **How to read the signatures.** `[dir]` is optional, `<path>` is required, and `...` means any
 number can follow. Commands with parentheses take them directly after the name, without a space: `map(f => f.name)`.

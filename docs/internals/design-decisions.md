@@ -4,12 +4,11 @@ description: The main design decisions behind the fresh shell, with the reason f
 
 # Design decisions
 
-Every decision here gives something up. Each entry says what was decided, why, and what it costs. It also
-names the [phase](../roadmap.md) it belongs to. Phase 1 works today, and the later phases are planned.
+Every decision here gives something up. Each entry says what was decided, why, and what it costs.
 
 ## fresh is not POSIX compatible
 
-**Decision.** fresh has its own syntax and does not try to run Bash or `sh` code. *(Phase 1)*
+**Decision.** fresh has its own syntax and does not try to run Bash or `sh` code.
 
 **Reason.** Much of what makes shell scripts error-prone is required behaviour in POSIX: splitting unquoted
 variables on spaces, `[` being a command, `x = 5` meaning "run a program called `x`". A compatible shell has
@@ -24,7 +23,7 @@ parent's environment.
 ## A failing command stops everything
 
 **Decision.** A failing command is an error, like an exception. It stops the script, or the rest of the line,
-unless something catches it. *(Phase 1, and `try`/`catch` in phase 3)*
+unless something catches it.
 
 ```fresh
 cd build; rm -r *
@@ -35,12 +34,11 @@ has to be remembered in every script and has exceptions of its own. Most languag
 nobody handles, and that is the safer default for a tool that deletes files.
 
 **Cost.** Some programs report a failure when nothing is wrong. `grep` ends with code 1 when it finds no match,
-and that also stops the script. Until `try` arrives, there is no way around it.
+and that also stops the script unless you put it inside `try`.
 
 ## Two parsing modes
 
 **Decision.** A statement is read either as a command or as code, depending on how it starts.
-*(Command mode in phase 1, expression mode in phase 2)*
 
 **Reason.** Commands and code want opposite things from the same characters. In `ls -la ./logs`, the `-` and
 `/` belong to words. In `(total - used) / 2` they are arithmetic. One set of rules would force you either to
@@ -62,7 +60,7 @@ rules are in the [grammar reference](../reference/grammar.md).
 ## One type for all data
 
 **Decision.** Everything is a `Value`: text, numbers, sizes, durations, lists, objects. A table is a list of
-objects, not a separate type. *(Phase 2)*
+objects, not a separate type.
 
 **Reason.** Built-ins can be combined freely when they all accept and return the same type. Sizes and
 durations keep their meaning, so `f.size > 1mb` compares numbers. In a text pipeline, you would first have to
@@ -75,7 +73,7 @@ Values also live in memory: a list of a million rows is a million rows in RAM.
 ## External programs are joined by OS pipes
 
 **Decision.** In `git log | grep fix`, the operating system connects the two programs directly. fresh does
-not read the output and pass it on. *(Phase 1)*
+not read the output and pass it on.
 
 **Reason.** The simpler design is to collect the output of the first program and then give it to the second.
 That fails on a 10 GB log, and it shows nothing until the first program ends, so `tail -f` would never print.
@@ -89,7 +87,7 @@ write end, the reader waits forever for input that will not come.
 ## Text becomes data only when you ask
 
 **Decision.** Output from an external program arrives at a built-in as a stream of bytes. You name the
-converter, such as `from json` or `detect columns`. *(Phase 3)*
+converter, such as `from json` or `detect columns`.
 
 ```fresh
 docker ps | detect columns
@@ -106,7 +104,7 @@ depends on aligned columns and a header row, so a layout without them needs anot
 ## Named redirections
 
 **Decision.** `err>` redirects errors and `all>` redirects both streams. File descriptor numbers are not part
-of the syntax. *(Phase 3)*
+of the syntax.
 
 === "fresh"
 
@@ -129,7 +127,7 @@ and fresh has no syntax for that. A script that needs it is better off staying i
 
 ## Variables are never split
 
-**Decision.** A string variable is always passed as exactly one argument, whatever it contains. *(Phase 2)*
+**Decision.** A string variable is always passed as exactly one argument, whatever it contains.
 
 ```fresh
 name = "report 2026.pdf"
@@ -146,7 +144,7 @@ into two options. In fresh that is one argument containing a space, and most pro
 ## `env.` instead of `export`
 
 **Decision.** Environment variables live under `env`. Plain variables belong to the shell and are not passed
-to programs. *(Phase 2)*
+to programs.
 
 ```fresh
 port = 3000

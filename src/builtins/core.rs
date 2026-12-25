@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::{Builtin, BuiltinCall, BuiltinResult, texts};
+use crate::background;
 use crate::error::ErrorKind;
-use crate::exec;
 use crate::value::{Value, parse_number};
 
 pub const BUILTINS: &[Builtin] = &[
@@ -80,6 +80,7 @@ fn exit(call: BuiltinCall) -> BuiltinResult {
             .map_err(|_| ErrorKind::Builtin(format!("exit: expected a code from 0 to 255, not `{code}`")))?,
         _ => return Err(ErrorKind::Builtin("exit: expected a single code".to_string())),
     };
+    background::kill_all();
     std::process::exit(code.into());
 }
 
@@ -95,12 +96,7 @@ fn sleep(call: BuiltinCall) -> BuiltinResult {
     // Waits in short steps, to notice Ctrl+C in between.
     let start = Instant::now();
     while let Some(remaining) = duration.checked_sub(start.elapsed()) {
-        if exec::was_interrupted() {
-            return Err(ErrorKind::CommandFailed {
-                name: "sleep".to_string(),
-                exit_code: exec::INTERRUPTED_EXIT_CODE,
-            });
-        }
+        call.shell.check_interrupted()?;
         std::thread::sleep(remaining.min(Duration::from_millis(50)));
     }
     Ok(Value::Null)

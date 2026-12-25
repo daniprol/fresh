@@ -1,13 +1,8 @@
 ---
-status: planned
 description: Run a process in the background with spawn, wait with sleep, and use every core with parallel.
 ---
 
 # Background and parallel work
-
-!!! planned "Planned for phase 3"
-
-    This page describes the design. The feature is not available yet.
 
 There are two reasons to run things at the same time. You need a process to keep running while you do
 something else, or you have many items and want them done sooner. fresh has one tool for each: `spawn`
@@ -27,6 +22,13 @@ server.kill()
 `spawn` runs the block in the background and returns immediately. What you get back is a process handle, a
 value that stands for the running process. Keep it in a variable, and call `kill()` on it when
 you are done.
+
+`kill()` also ends the programs that your program has started, which matters for `npm run`. It asks them to end, and
+forces the ones that are still there after two seconds.
+
+!!! note "Nothing is left behind"
+
+    When the shell or the script ends, everything it started in the background ends too, also after an error.
 
 Bash does the same with `&` and `$!`:
 
@@ -58,7 +60,23 @@ web.kill()
 api.kill()
 ```
 
-## Wait with `sleep`
+The block can hold several commands, which run one after the other. It works on a copy of your variables, so what it
+changes stays inside.
+
+### Wait for the end
+
+`wait()` pauses until the block has finished. If something failed in there, `wait()` fails too:
+
+```fresh
+tests = spawn { npm test }
+npm run lint
+tests.wait()
+echo "Tests and lint passed"
+```
+
+If a background block fails and nobody waits for it, fresh prints the error and your script continues.
+
+## Pause with `sleep`
 
 `sleep` pauses for a duration. Write the number and the unit together:
 
@@ -82,14 +100,14 @@ sleep $startup_time
 images in the current folder:
 
 ```fresh
-ls *.png | parallel(img => $(convert $img.path "${img.name}.webp"))
+ls *.png | parallel(img => convert $img "${img.stem}.webp")
 ```
 
 Step by step:
 
 1. `ls *.png` returns a [table](structured-data.md) with one row per image.
 2. `parallel` calls the arrow function once per row, with several calls running at the same time.
-3. `$(...)` runs `convert`, the ImageMagick command, for that image. `cat.png` becomes `cat.png.webp`.
+3. `convert`, the ImageMagick command, runs for that image. `cat.png` becomes `cat.webp`.
 
 In Bash, `xargs` can do this:
 
@@ -105,8 +123,8 @@ special characters intact.
 `parallel` helps when each item takes real work, such as converting an image or compressing a file, and when
 the items don't depend on each other.
 
-Don't rely on the order. The second item may finish before the first. If one step needs the result
-of another, use a [`for` loop](control-flow.md).
+The results come back in the order of the list, but the work doesn't happen in that order: the second item may finish
+before the first. If one step needs the result of another, use a [`for` loop](control-flow.md).
 
 ## Next steps
 

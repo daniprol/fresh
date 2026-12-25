@@ -25,6 +25,9 @@ thiserror = "2.0.24"
 toml = { version = "1.2.3", features = ["preserve_order"] }
 yaml_serde = "0.10.7"
 
+[target."cfg(unix)".dependencies]
+nix = { version = "0.31.4", features = ["signal"] }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

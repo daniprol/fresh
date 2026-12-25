@@ -2,13 +2,17 @@
 
 use std::cmp::Ordering;
 use std::fmt;
-use std::process::ChildStdout;
+use std::fs::File;
+use std::io::Read;
+use std::process::{ChildStdout, Stdio};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
 
 use crate::ast::FunctionDefinition;
+use crate::background::BackgroundTask;
 use crate::builtins::formats::to_json;
+use crate::error::ErrorKind;
 use crate::shell::SharedVariables;
 
 /// Any piece of data in fresh.
@@ -41,6 +45,26 @@ pub enum Value {
     },
     /// `file => file.size > 1mb`
     Function(Function),
+    /// What `$(command)` gives: text that also knows how the command went.
+    CommandOutput(CommandOutput),
+    /// What `spawn { ... }` gives.
+    Process(Arc<BackgroundTask>),
+}
+
+/// The output of a command, with its details.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommandOutput {
+    pub stdout: String,
+    pub stderr: String,
+    /// The name and the exit code of the program that failed, if one did.
+    pub failure: Option<(String, i32)>,
+}
+
+impl CommandOutput {
+    /// 0 means that everything went well.
+    pub fn exit_code(&self) -> i32 {
+        self.failure.as_ref().map_or(0, |(_, exit_code)| *exit_code)
+    }
 }
 
 /// A function that is ready to be called.
@@ -92,6 +116,27 @@ impl Value {
             Value::Object(_) => "an object",
             Value::Range { .. } => "a range",
             Value::Function(_) => "a function",
+            Value::CommandOutput(_) => "the output of a command",
+            Value::Process(_) => "a background process",
+        }
+    }
+
+    /// Turns the output of a command into plain text. Other values stay the same.
+    ///
+    /// If the command failed, this is the moment when that becomes an error. So
+    /// `$(...)` can be checked with `.code`, and nobody uses a wrong output by
+    /// accident: `rm -r $(find-folder)/old` deletes nothing if `find-folder` fails.
+    pub fn without_details(self) -> Result<Value, ErrorKind> {
+        let Value::CommandOutput(output) = self else {
+            return Ok(self);
+        };
+        match output.failure {
+            Some((name, exit_code)) => Err(ErrorKind::CommandFailed {
+                name,
+                exit_code,
+                stderr: output.stderr,
+            }),
+            None => Ok(Value::String(output.stdout)),
         }
     }
 
@@ -169,11 +214,13 @@ impl fmt::Display for Value {
             }
             Value::Range { start, end } => write!(formatter, "{start}..{end}"),
             Value::Function(function) => write!(formatter, "{function}"),
+            Value::CommandOutput(output) => write!(formatter, "{}", output.stdout),
+            Value::Process(_) => write!(formatter, "(background process)"),
         }
     }
 }
 
-/// Only the parameters are shown: `f => ...`.
+/// How it is called: `deploy(target, branch)`, or `f => ...` for an arrow function.
 impl fmt::Display for Function {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self
@@ -182,6 +229,9 @@ impl fmt::Display for Function {
             .iter()
             .map(|parameter| parameter.name.as_str())
             .collect();
+        if let Some(name) = &self.definition.name {
+            return write!(formatter, "{name}({})", names.join(", "));
+        }
         match names.as_slice() {
             [name] => write!(formatter, "{name} => ..."),
             names => write!(formatter, "({}) => ...", names.join(", ")),
@@ -214,9 +264,35 @@ fn with_unit(amount: u64, units: &[(&str, u64)]) -> String {
 pub enum PipelineData {
     /// A value from a built-in command, passed in memory.
     Value(Value),
-    /// The running output of an external command. It is read bit by bit, so a
-    /// 10 GB log never has to fit in memory.
-    ByteStream(ChildStdout),
+    /// The running output of an external command, or a file. It is read bit by
+    /// bit, so a 10 GB log never has to fit in memory.
+    ByteStream(ByteStream),
+}
+
+pub enum ByteStream {
+    Program(ChildStdout),
+    /// `< file`
+    File(File),
+}
+
+/// For the built-in commands, which read it.
+impl Read for ByteStream {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            ByteStream::Program(output) => output.read(buffer),
+            ByteStream::File(file) => file.read(buffer),
+        }
+    }
+}
+
+/// For the external programs, which receive it from the operating system.
+impl From<ByteStream> for Stdio {
+    fn from(stream: ByteStream) -> Stdio {
+        match stream {
+            ByteStream::Program(output) => output.into(),
+            ByteStream::File(file) => file.into(),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,16 +1,10 @@
 ---
-status: planned
 description: The formal grammar of the fresh shell in EBNF, split into short sections with an example for each.
 ---
 
 # Grammar
 
-!!! planned "Planned across phases 1 to 3"
-
-    This page describes the design. The part for commands and pipes works today. Assignments, `with` and expressions
-    come in phase 2. The other statements, redirections, `$(...)` and `spawn` come in phase 3.
-
-This is the syntax fresh is designed around. To learn the language, start with the [guide](../guide/commands-and-pipes.md)
+This page describes the syntax of fresh. To learn the language, start with the [guide](../guide/commands-and-pipes.md)
 and come back when you need a precise answer.
 
 ## How to read EBNF
@@ -58,19 +52,23 @@ env.NODE_ENV = "production"     // 2: a name, then =
 ls -la                          // 3: a command
 ```
 
-One more rule applies inside a pipeline. A name followed by `(` **with no space** is a function call, and its
+Two more rules apply inside a pipeline. A name followed by `(` **with no space** is a function call, and its
 arguments are read in expression mode. That is why `>` is a comparison here and not a redirection:
 
 ```fresh
 ls | filter(f => f.size > 1mb)
 ```
 
+And a stage that can't be the name of a program is a value: `$files | sort`, `[3, 1, 2] | sort`, `1..10 | map(...)` or
+`(a + b)`.
+
 ## Programs and statements
 
-A program is a list of statements, and a block is a list of statements in braces.
+A program is a list of statements, and a block is a list of statements in braces. Each statement ends at the end of the
+line or at a `;`. Inside brackets, and after a `|` or an operator, it goes on in the next line.
 
 ```ebnf
-program     ::= stmt* EOF
+program     ::= (stmt end)* EOF
 
 stmt        ::= assign_stmt
               | if_stmt
@@ -82,7 +80,8 @@ stmt        ::= assign_stmt
               | return_stmt
               | pipeline
 
-block       ::= '{' stmt* '}'
+block       ::= '{' (stmt end)* '}'
+end         ::= NEWLINE | ';'
 ```
 
 ## Assignments
@@ -100,7 +99,7 @@ name = "report 2026.pdf"
 
 ## Conditions, loops and functions
 
-Conditions need no parentheses, and braces are always required. Parameters can have default values.
+Conditions need no parentheses, and braces are always required. Parameters can have default values, and those go last.
 
 ```ebnf
 if_stmt     ::= 'if' expr block ('else' (if_stmt | block))?
@@ -118,12 +117,13 @@ fn deploy(target, branch = "main") {
 
 ## Match
 
-Each arm has one or more patterns separated by `|`, then `=>`, then a statement or a block. `_` matches anything.
+Each arm has one or more patterns separated by `|`, then `=>`, then a statement or a block. `_` matches anything, and
+so does a name, which keeps the value. An arm after one of those is an error, because it could never run.
 
 ```ebnf
 match_stmt  ::= 'match' expr '{' match_arm* '}'
-match_arm   ::= pattern ('|' pattern)* '=>' (stmt | block) ','?
-pattern     ::= '_' | literal | IDENT
+match_arm   ::= pattern ('|' pattern)* '=>' (stmt | block) (',' | NEWLINE)?
+pattern     ::= '_' | IDENT | unary
 ```
 
 ```fresh
@@ -152,21 +152,23 @@ with { PORT: "3000" } {
 ## Pipelines and commands
 
 A pipeline is one or more stages joined by `|`, with any redirections at the very end. A stage is a function call or
-a command, and a command is a word followed by its arguments.
+a value or a command, and a command is a word followed by its arguments. Arguments written together, without a space, are
+one word: `--name="my file".txt`.
 
 ```ebnf
 pipeline    ::= stage ('|' stage)* redirect*
-stage       ::= call_expr | command
-command     ::= cmd_word arg*
+stage       ::= expr | command
+command     ::= word word*
 
-arg         ::= '$' lvalue
+word        ::= word_part+
+word_part   ::= '$' lvalue
               | '${' expr '}'
               | STRING
               | RAW_STRING
               | cmd_subst
               | BARE_WORD
 
-redirect    ::= ('>' | '>>' | 'err>' | 'all>' | '<') arg
+redirect    ::= ('>' | '>>' | 'err>' | 'all>' | '<') word
 ```
 
 ```fresh
@@ -178,19 +180,22 @@ git log | grep fix > fixes.txt
 Each rule is built from the one below it, so operators lower in the list bind more tightly. `*` comes after `+`,
 so `1 + 2 * 3` is `1 + (2 * 3)`.
 
+The body of an arrow function can also be a pipeline or a block. It is a pipeline if it starts like a command, with a
+name and an argument (`f => rm $f`), and an object if its braces start like one (`{}` or `{ name: ...`).
+
 ```ebnf
 expr        ::= lambda | logic_or
-lambda      ::= IDENT '=>' expr
-              | '(' ident_list? ')' '=>' expr
+lambda      ::= (IDENT | '(' param_list? ')') '=>' (expr | pipeline | block)
 
 logic_or    ::= logic_and ('or' logic_and)*
-logic_and   ::= equality ('and' equality)*
+logic_and   ::= logic_not ('and' logic_not)*
+logic_not   ::= 'not' logic_not | equality
 equality    ::= comparison (('==' | '!=') comparison)*
-comparison  ::= range (('<' | '<=' | '>' | '>=') range)*
+comparison  ::= range (('<' | '<=' | '>' | '>=') range)?
 range       ::= term ('..' term)?
 term        ::= factor (('+' | '-') factor)*
 factor      ::= unary (('*' | '/' | '%') unary)*
-unary       ::= ('not' | '-') unary | postfix
+unary       ::= '-' unary | postfix
 ```
 
 ```fresh
@@ -228,21 +233,18 @@ status_code = $(git status).code
 
 Tokens are the smallest pieces, produced by the lexer. `BARE_WORD` exists only in command mode.
 
-Today's lexer accepts more than this list. A word can hold any character except spaces and
-`| ; " ' $ ( ) { } < >`, single quotes work too, and a newline or `;` ends a statement.
+Comments start with `#` or `//` at the start of a word, and go on until the end of the line.
 
 ```ebnf
 IDENT       ::= [a-zA-Z_][a-zA-Z0-9_]*
 NUMBER      ::= [0-9]+ ('.' [0-9]+)?
 UNIT        ::= 'b' | 'kb' | 'mb' | 'gb' | 'ms' | 's' | 'm' | 'h'
-STRING      ::= '"' (char | '${' expr '}')* '"'
-RAW_STRING  ::= 'r"' [^"]* '"'
-BARE_WORD   ::= [a-zA-Z0-9_./\-*?:@+=]+
+STRING      ::= '"' ([^"\] | '\' ESCAPE | '${' expr '}')* '"'
+ESCAPE      ::= 'n' | 't' | 'r' | '\' | '"' | '$'
+RAW_STRING  ::= 'r"' [^"]* '"' | "'" [^']* "'"
+BARE_WORD   ::= ([^ | ; " ' $ ( ) { } < > \] | '\' any_character)+
 ```
 
 ```fresh
 pattern = r"\d+\.\d+"
 ```
-
-Four names have no rule of their own yet: `call_expr` (a function call used as a pipeline stage), `cmd_word` (the name
-of the command to run), `ident_list` (the parameters of a lambda) and `char` (one character of a string).

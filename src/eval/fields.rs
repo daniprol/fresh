@@ -13,12 +13,21 @@ type Result<T> = std::result::Result<T, ErrorKind>;
 ///
 /// Besides the fields of an object, there is `length` for lists and text, and
 /// `stem` and `extension` for file names: those of `photos/cat.png` are `cat`
-/// and `png`. The files that `ls` gives have them too.
+/// and `png`. The files that `ls` gives have them too. The output of a command
+/// has `stdout`, `stderr` and `code`, and all the fields of text.
 pub fn get_field(value: &Value, name: &str) -> Result<Value> {
     if let Value::Object(fields) = value
         && let Some(field) = fields.get(name)
     {
         return Ok(field.clone());
+    }
+    if let Value::CommandOutput(output) = value {
+        return match name {
+            "stdout" => Ok(Value::String(output.stdout.clone())),
+            "stderr" => Ok(Value::String(output.stderr.clone())),
+            "code" => Ok(Value::Int(output.exit_code().into())),
+            _ => get_field(&value.clone().without_details()?, name),
+        };
     }
     match (value, name) {
         (Value::List(items), "length") => Ok(whole_number(items.len())),
@@ -49,6 +58,7 @@ pub fn field_names(value: &Value) -> Vec<&str> {
         }
         Value::List(_) | Value::Range { .. } => vec!["length"],
         Value::String(_) => vec!["length", "stem", "extension"],
+        Value::CommandOutput(_) => vec!["stdout", "stderr", "code", "length", "stem", "extension"],
         _ => Vec::new(),
     }
 }

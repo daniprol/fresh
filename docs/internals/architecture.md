@@ -39,8 +39,8 @@ word "git"   word "log"   pipe   word "grep"   word "fix"
 ```
 
 It works in one of two modes. In command mode, `-la` or `./logs/app.log` is a single word. In expression
-mode, `-` is subtraction and `/` is division. Only command mode exists today. The
-[grammar reference](../reference/grammar.md) explains how the mode is chosen.
+mode, `-` is subtraction and `/` is division. The [grammar reference](../reference/grammar.md) explains how the
+mode is chosen.
 
 ### 2. The parser builds a tree
 
@@ -62,8 +62,7 @@ rule of the grammar, so you can read the two side by side.
 The evaluator walks the tree. For each command it expands `~` and wildcards such as `*.rs`, then checks
 whether the name is a built-in command. `git` and `grep` are not, so they go to the executor.
 
-Later phases add more work here: replacing `$branch` with its value, and running `if`, `for` and function
-calls.
+It also replaces `$branch` with its value, and runs `if`, `for` and function calls.
 
 ### 4. The executor starts the processes
 
@@ -98,6 +97,8 @@ a line of code passes through them:
 | `expand.rs` | `~` and wildcards |
 | `builtins/` | The commands inside the shell, such as `cd` |
 | `exec.rs` | External programs: starting, pipes, waiting, ++ctrl+c++ |
+| `streams.rs` | Where output goes: the terminal, a file or a variable |
+| `background.rs` | `spawn`: threads for work in the background |
 | `value.rs` | The data that goes through pipelines |
 | `table.rs` | Shows that data to people, as tables |
 | `shell.rs` | What the shell remembers, such as variables |
@@ -111,8 +112,8 @@ change the code.
 ## Values and pipeline data
 
 Every variable, expression result and table cell is a `Value`. It is one type with a fixed set of kinds:
-null, booleans, integers, floats, sizes, durations, strings, bytes, lists, objects, ranges, functions and
-process handles. If you use TypeScript, think of a union type. A table has no kind of its own. It is a list
+null, booleans, integers, floats, sizes, durations, strings, lists, objects, ranges, functions, captured text
+and background processes. If you use TypeScript, think of a union type. A table has no kind of its own. It is a list
 of objects with the same keys. [Types and units](../reference/types-and-units.md) covers each kind.
 
 External programs do not know about `Value`. They read and write bytes. So what travels through a pipeline
@@ -122,12 +123,10 @@ is one of two things:
 enum PipelineData {
     // Typed data, already in memory.
     Value(Value),
-    // The output of an external program, read piece by piece as it arrives.
-    ByteStream(Box<dyn Read + Send>),
+    // The output of an external program or a file, read piece by piece as it arrives.
+    ByteStream(ByteStream),
 }
 ```
-
-`Box<dyn Read + Send>` means "anything that bytes can be read from, and that can move between threads".
 
 ## Bridging built-in and external commands
 

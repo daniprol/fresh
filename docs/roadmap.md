@@ -10,10 +10,10 @@ fresh is built in four phases. Each one ends with something you can use.
 | --- | --- | --- |
 | 1. Core shell | Run programs and connect them | Available |
 | 2. Values and data | Variables, tables, `filter` and `map` | Available |
-| 3. Scripting | `if`, `for`, `fn`, `try`, redirections, converters | Partly available |
+| 3. Scripting | `if`, `for`, `fn`, `try`, redirections, converters | Available |
 | 4. Interactive polish | Highlighting, suggestions, completion | Available |
 
-Pages about planned features have a clock icon in the sidebar and a note at the top.
+All four phases are done.
 
 ## Phase 1: core shell
 
@@ -48,12 +48,12 @@ ls | filter(f => f.size > 1mb) | sort-by(size)
 
 ## Phase 3: scripting
 
-Enough of a language to write a deploy or cleanup script:
+The language you need to write a deploy or cleanup script:
 
 - [Control flow](guide/control-flow.md), [functions](guide/functions.md) and
   [error handling](guide/error-handling.md)
 - [Redirections and captured output](guide/redirections-and-capture.md)
-- [Converters](guide/converting-text-to-data.md) such as `from json` and `detect columns` (**available**)
+- [Converters](guide/converting-text-to-data.md) such as `from json` and `detect columns`
 - [Background and parallel work](guide/background-and-parallel.md)
 
 ```fresh

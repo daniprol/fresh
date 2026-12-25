@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use super::{Highlight, Parser, RESERVED_WORDS, unexpected};
-use crate::ast::{BinaryOperator, Expression, ExpressionKind, FunctionDefinition, Parameter, TextPart, UnaryOperator};
+use crate::ast::{
+    BinaryOperator, Expression, ExpressionKind, FunctionBody, FunctionDefinition, Parameter, TextPart, UnaryOperator,
+};
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{Token, TokenKind, is_name_start, name_length};
 use crate::value::Value;
@@ -79,7 +81,7 @@ impl Parser<'_> {
     }
 
     /// `-size`, `not ready`, or a value without any operator before it.
-    fn parse_unary(&mut self) -> Result<Expression> {
+    pub(super) fn parse_unary(&mut self) -> Result<Expression> {
         let start = self.peek_token()?;
         let (operator, operand) = if start.is("-") {
             self.expect("-")?;
@@ -160,6 +162,15 @@ impl Parser<'_> {
                 self.add_highlight(token.span, Highlight::Text);
                 ExpressionKind::Literal(Value::String(text.clone()))
             }
+            TokenKind::Name(ref name) if name == "spawn" => {
+                self.next_token()?;
+                self.add_highlight(token.span, Highlight::Keyword);
+                // A `return` would have nowhere to go: the function has gone on.
+                let was_inside_function = std::mem::replace(&mut self.inside_function, false);
+                let block = self.parse_block();
+                self.inside_function = was_inside_function;
+                ExpressionKind::Spawn(Arc::new(block?))
+            }
             TokenKind::Name(ref name) => {
                 if self.starts_with_function()? {
                     return self.parse_function();
@@ -176,7 +187,7 @@ impl Parser<'_> {
             }
             TokenKind::Symbol("[") => ExpressionKind::List(self.parse_items("[", "]", Parser::parse_expression)?),
             TokenKind::Symbol("{") => ExpressionKind::Object(self.parse_items("{", "}", Parser::parse_object_entry)?),
-            TokenKind::Symbol("$(") => return Err(ErrorKind::NotSupportedYet("`$(...)` is").at(token.span)),
+            TokenKind::Symbol("$(") => return self.parse_command_output(),
             _ => return Err(unexpected(&token, "a value")),
         };
         let span = Span {
@@ -207,7 +218,7 @@ impl Parser<'_> {
     }
 
     /// `name: value` or `"any text": value`
-    fn parse_object_entry(&mut self) -> Result<(String, Expression)> {
+    pub(super) fn parse_object_entry(&mut self) -> Result<(String, Expression)> {
         let token = self.peek_token()?;
         let name = match token.kind {
             TokenKind::Name(name) | TokenKind::Quoted(name) => {
@@ -246,35 +257,73 @@ impl Parser<'_> {
         self.skip_newlines()?;
 
         let code = self.lexer.upcoming_code()?;
-        if looks_like_command(code, &parameters) {
-            let span = self.peek_token()?.span;
-            return Err(ErrorKind::NotSupportedYet("running commands inside `=>` functions is").at(span));
-        }
-        let body = self.parse_expression()?;
-        let span = Span {
-            start,
-            end: body.span.end,
+        let body = if looks_like_command(code, &parameters) {
+            FunctionBody::Command(self.reading_commands(Parser::parse_pipeline)?)
+        } else if code.starts_with('{') && !self.starts_with_object() {
+            FunctionBody::Block(self.parse_function_block()?)
+        } else {
+            FunctionBody::Expression(self.parse_expression()?)
         };
-        let definition = FunctionDefinition { parameters, body };
+        let end = self.lexer.position();
+        let span = Span { start, end };
+        let definition = FunctionDefinition {
+            name: None,
+            parameters,
+            body,
+            source: self.source.clone(),
+        };
         let kind = ExpressionKind::Function(Arc::new(definition));
         Ok(Expression { kind, span })
+    }
+
+    /// Whether the next `{` starts an object, like `{}` or `{name: ...}`, and not a
+    /// block of statements.
+    fn starts_with_object(&mut self) -> bool {
+        let start = self.lexer.position();
+        let is_object = self.ignoring_newlines(|parser| {
+            parser.next_token()?;
+            let first = parser.next_token()?;
+            let is_name = matches!(first.kind, TokenKind::Name(_) | TokenKind::Quoted(_));
+            Ok(first.is("}") || first.is("\"") || is_name && parser.next_token()?.is(":"))
+        });
+        self.lexer.go_back_to(start);
+        // Code that can't be an expression, like a path, belongs to a block.
+        is_object.unwrap_or(false)
     }
 
     /// `x` or `(x, y)`
     fn parse_parameters(&mut self) -> Result<Vec<Parameter>> {
         if self.peek_token()?.is("(") {
-            return self.parse_items("(", ")", Parser::parse_parameter);
+            return self.parse_parameter_list();
         }
         Ok(vec![self.parse_parameter()?])
     }
 
-    fn parse_parameter(&mut self) -> Result<Parameter> {
-        let (name, span) = self.expect_name("the name of a parameter")?;
-        if RESERVED_WORDS.contains(&name.as_str()) {
-            return Err(ErrorKind::ReservedWord(name).at(span));
+    /// `(target, branch = "main")`
+    pub(super) fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>> {
+        let opening = self.peek_token()?;
+        let parameters = self.parse_items("(", ")", Parser::parse_parameter)?;
+        for (index, parameter) in parameters.iter().enumerate() {
+            let earlier = &parameters[..index];
+            if earlier.iter().any(|other| other.name == parameter.name) {
+                return Err(ErrorKind::RepeatedParameter(parameter.name.clone()).at(opening.span));
+            }
+            if parameter.default.is_none() && earlier.iter().any(|other| other.default.is_some()) {
+                return Err(ErrorKind::ParameterAfterDefault(parameter.name.clone()).at(opening.span));
+            }
         }
-        self.add_highlight(span, Highlight::Variable);
-        Ok(Parameter { name })
+        Ok(parameters)
+    }
+
+    /// `branch` or `branch = "main"`
+    fn parse_parameter(&mut self) -> Result<Parameter> {
+        let name = self.parse_new_name("the name of a parameter")?;
+        let default = if self.accept("=")? {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+        Ok(Parameter { name, default })
     }
 
     // --- Text ---
@@ -322,6 +371,21 @@ impl Parser<'_> {
         let expression = self.ignoring_newlines(Parser::parse_expression)?;
         self.ignoring_newlines(|parser| parser.expect("}"))?;
         Ok(expression)
+    }
+
+    /// `$(command)`, in an expression or in a command.
+    pub(super) fn parse_command_output(&mut self) -> Result<Expression> {
+        let start = self.peek_token()?.span.start;
+        self.expect("$(")?;
+        let pipeline = self.reading_commands(|parser| {
+            parser.skip_newlines()?;
+            parser.parse_pipeline()
+        })?;
+        self.ignoring_newlines(|parser| parser.expect(")"))?;
+        let end = self.lexer.position();
+        let kind = ExpressionKind::CommandOutput(Box::new(pipeline));
+        let span = Span { start, end };
+        Ok(Expression { kind, span })
     }
 
     // --- Brackets ---
@@ -378,6 +442,11 @@ impl Parser<'_> {
 /// a space and something that isn't an operator. An operator has a space on both
 /// sides, so `wc -l` is a command and `total - 1` is a subtraction.
 fn looks_like_command(code: &str, parameters: &[Parameter]) -> bool {
+    // No expression starts like a path or like `$files | sort`. `$(...)` can be both.
+    let starts_with_dollar = code.starts_with('$') && !code.starts_with("$(");
+    if code.starts_with(['.', '/', '~']) || starts_with_dollar {
+        return true;
+    }
     let name = &code[..name_length(code)];
     let is_name = name.starts_with(is_name_start) && !RESERVED_WORDS.contains(&name);
     if !is_name || parameters.iter().any(|parameter| parameter.name == name) {
@@ -437,9 +506,17 @@ mod tests {
                     .iter()
                     .map(|parameter| parameter.name.as_str())
                     .collect();
-                format!("({}) => {}", names.join(", "), describe(&definition.body))
+                format!("({}) => {}", names.join(", "), describe_body(&definition.body))
             }
             other => format!("{other:?}"),
+        }
+    }
+
+    fn describe_body(body: &FunctionBody) -> String {
+        match body {
+            FunctionBody::Expression(expression) => describe(expression),
+            FunctionBody::Command(_) => "command".to_string(),
+            FunctionBody::Block(_) => "block".to_string(),
         }
     }
 
@@ -466,6 +543,12 @@ mod tests {
         assert_eq!(outline("() => 5"), "() => 5");
         assert_eq!(outline("a => b => a"), "(a) => (b) => a");
         assert_eq!(outline("(a)"), "a");
+        assert_eq!(outline("(a, b = 1) => a"), "(a, b) => a");
+        assert_eq!(outline("f => rm $f"), "(f) => command");
+        assert_ne!(outline("f => { a: 1 }"), "(f) => block");
+        for block in ["f => { rm $f }", "f => {\n x = 1; return x }", "f => { ./run $f }"] {
+            assert_eq!(outline(block), "(f) => block", "for {block:?}");
+        }
     }
 
     #[test]
@@ -479,8 +562,12 @@ mod tests {
     fn explains_mistakes() {
         assert_eq!(error("x = git status"), ErrorKind::CommandAfterEquals);
         assert_eq!(error("DEBUG=1 npm start"), ErrorKind::CommandAfterEquals);
-        assert_eq!(error("if = 5"), ErrorKind::NotSupportedYet("`if` is"));
         assert_eq!(error("not = 5"), ErrorKind::ReservedWord("not".to_string()));
+        assert_eq!(error("fn f(a, a) { }"), ErrorKind::RepeatedParameter("a".to_string()));
+        assert_eq!(
+            error("fn f(a = 1, b) { }"),
+            ErrorKind::ParameterAfterDefault("b".to_string())
+        );
         assert_eq!(error("echo \"open ${a}"), ErrorKind::UnclosedQuote('"'));
         for source in [
             "x = (1 + 2",
@@ -498,8 +585,19 @@ mod tests {
 
     #[test]
     fn knows_commands_from_expressions_in_a_function() {
-        let parameters = [Parameter { name: "f".to_string() }];
-        for command in ["rm $f", "wc -l $f", "cd ..", "convert $f \"a.png\"", "ls *.log"] {
+        let parameters = [Parameter {
+            name: "f".to_string(),
+            default: None,
+        }];
+        for command in [
+            "rm $f",
+            "wc -l $f",
+            "cd ..",
+            "convert $f \"a.png\"",
+            "ls *.log",
+            "./run.sh $f",
+            "$f | sort",
+        ] {
             assert!(looks_like_command(command, &parameters), "for {command:?}");
         }
         for expression in [
@@ -510,6 +608,7 @@ mod tests {
             "total",
             "g(f)",
             "not a",
+            "$(ls).length",
             "total)",
             "a and b",
         ] {

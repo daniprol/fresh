@@ -61,10 +61,6 @@ env.PATH = "${env.HOME}/bin:${env.PATH}"
 
 ## Set variables for one block
 
-!!! planned "Planned for phase 3"
-
-    `with` is not available yet. The rest of this page works today.
-
 Use `with` when only a few commands need a setting:
 
 ```fresh

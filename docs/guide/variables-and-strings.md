@@ -62,8 +62,6 @@ You never switch modes by hand. The position in the code decides:
 Inside the `{ }` block of an `if`, a loop or a function, each line is a new statement, so you are back in
 command mode.
 
-`if`, loops, functions and `$( )` arrive in phase 3.
-
 The mode also decides what a symbol means:
 
 | You write | In command mode | In expression mode |

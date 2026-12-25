@@ -5,6 +5,8 @@
 //! JavaScript. The `?` after a call means "if this failed, return the error to
 //! my caller now".
 
+use std::sync::Arc;
+
 /// A piece of the source code: the bytes from `start` up to (not including) `end`.
 ///
 /// Tokens and commands carry one, so an error can say where it happened.
@@ -19,7 +21,13 @@ pub struct Span {
 pub struct Error {
     pub kind: ErrorKind,
     pub span: Span,
+    /// The code that the span is about, when it isn't the code that is running:
+    /// at the prompt, a function comes from an earlier line.
+    pub source: Option<Arc<str>>,
 }
+
+/// The exit code of a program that Ctrl+C ended: 128 plus the number of the signal.
+pub const INTERRUPTED_EXIT_CODE: i32 = 130;
 
 /// Shorthand for "a value of type `T`, or a fresh [`Error`]".
 pub type Result<T> = std::result::Result<T, Error>;
@@ -68,6 +76,21 @@ pub enum ErrorKind {
     )]
     CommandAfterEquals,
 
+    #[error("redirections go at the end of the pipeline, after the last command")]
+    RedirectionBeforePipe,
+
+    #[error("`return` only works inside a function")]
+    ReturnOutsideFunction,
+
+    #[error("there are two parameters called `{0}`")]
+    RepeatedParameter(String),
+
+    #[error("`{0}` needs a default value too, or a place before the parameters that have one")]
+    ParameterAfterDefault(String),
+
+    #[error("this can never run, because `{0}` already fits any value. Text needs quotes, like \"{0}\"")]
+    UnreachableArm(String),
+
     #[error("the name of a field can't contain `${{...}}`")]
     CodeInFieldName,
 
@@ -81,12 +104,8 @@ pub enum ErrorKind {
         advice: &'static str,
     },
 
-    /// Part of the language design, but not built yet.
-    #[error("{0} not supported yet")]
-    NotSupportedYet(&'static str),
-
     // --- An expression could not be evaluated. ---
-    #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\"")]
+    #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\", and a command needs `$({0})`")]
     UnknownVariable(String),
 
     #[error("there is no function or built-in command called `{0}`")]
@@ -103,12 +122,23 @@ pub enum ErrorKind {
     #[error("command not found: {0}")]
     CommandNotFound(String),
 
+    #[error("`{0}` is a variable, not a command. To see it, write `${0}`")]
+    VariableAsCommand(String),
+
     #[error("cannot run {name}: {reason}")]
     CannotRun { name: String, reason: String },
 
     /// A command ran and reported a failure through its exit code.
     #[error("{name} failed with exit code {exit_code}")]
-    CommandFailed { name: String, exit_code: i32 },
+    CommandFailed {
+        name: String,
+        exit_code: i32,
+        /// What it wrote as errors. Only known inside `try` and `$(...)`.
+        stderr: String,
+    },
+
+    #[error("interrupted")]
+    Interrupted,
 
     /// A built-in command failed, with its own message.
     #[error("{0}")]
@@ -125,7 +155,11 @@ impl ErrorKind {
     pub fn at(self, span: Span) -> Error {
         match self {
             ErrorKind::Located(error) => *error,
-            kind => Error { kind, span },
+            kind => Error {
+                kind,
+                span,
+                source: None,
+            },
         }
     }
 }
@@ -143,7 +177,8 @@ impl Error {
     pub fn exit_code(&self) -> i32 {
         match &self.kind {
             ErrorKind::CommandFailed { exit_code, .. } => *exit_code,
-            ErrorKind::CommandNotFound(_) => 127,
+            ErrorKind::Interrupted => INTERRUPTED_EXIT_CODE,
+            ErrorKind::CommandNotFound(_) | ErrorKind::VariableAsCommand(_) => 127,
             ErrorKind::CannotRun { .. } => 126,
             ErrorKind::Builtin(_)
             | ErrorKind::Value(_)
