@@ -26,9 +26,11 @@ pub fn show_script_error(error: &Error, name: &str, source: &str) {
 pub fn show_prompt_error(error: &Error, line: &str) {
     // A program that fails has usually explained why. Pointing at it would add
     // noise to everyday things, like a `grep` that finds nothing.
+    // An error inside a function belongs to the line where it was written.
+    let code = error.source.as_deref().unwrap_or(line);
     let is_failed_program = matches!(error.kind, ErrorKind::CommandFailed { .. });
     if std::io::stderr().is_terminal() && !is_failed_program {
-        eprint!("{:?}", report(error).with_source_code(line.to_string()));
+        eprint!("{:?}", report(error).with_source_code(code.to_string()));
     } else {
         eprintln!("fresh: {}", error.kind);
     }

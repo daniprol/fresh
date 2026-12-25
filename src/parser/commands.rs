@@ -1,13 +1,22 @@
 //! Parses pipelines and commands: `ls -la | grep "my file"`.
 
 use super::{Highlight, Parser, TypedWord, unexpected};
-use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Stage, Word, WordPart};
+use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Redirection, RedirectionKind, Stage, Word, WordPart};
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{Token, TokenKind, is_name_start, name_length};
 use crate::value::{Value, parse_number};
 
+/// The symbols of the redirections.
+const REDIRECTIONS: &[(&str, RedirectionKind)] = &[
+    (">", RedirectionKind::Output),
+    (">>", RedirectionKind::AppendOutput),
+    ("err>", RedirectionKind::Errors),
+    ("all>", RedirectionKind::All),
+    ("<", RedirectionKind::Input),
+];
+
 impl Parser<'_> {
-    /// `stage | stage | ...`
+    /// `stage | stage | ... > file`
     pub(super) fn parse_pipeline(&mut self) -> Result<Pipeline> {
         let first_token = self.peek_command_token()?;
         if first_token.is("|") {
@@ -18,7 +27,8 @@ impl Parser<'_> {
         loop {
             let pipe = self.peek_command_token()?;
             if !pipe.is("|") {
-                return Ok(Pipeline { stages });
+                let redirections = self.parse_redirections()?;
+                return Ok(Pipeline { stages, redirections });
             }
             self.lexer.next_command_token()?;
             self.add_highlight(pipe.span, Highlight::Operator);
@@ -32,6 +42,29 @@ impl Parser<'_> {
             }
             stages.push(self.parse_stage()?);
         }
+    }
+
+    /// `> output.txt err> errors.txt`
+    fn parse_redirections(&mut self) -> Result<Vec<Redirection>> {
+        let mut redirections = Vec::new();
+        while let Some(kind) = redirection_kind(&self.peek_command_token()?) {
+            let symbol = self.lexer.next_command_token()?;
+            self.add_highlight(symbol.span, Highlight::Operator);
+            // With the symbol in the place of the command, Tab offers files here.
+            let symbol = Word {
+                parts: vec![WordPart::Bare(symbol_text(&symbol))],
+                span: symbol.span,
+            };
+            let Some(file) = self.parse_word(Some(&symbol))? else {
+                return Err(unexpected(&self.peek_command_token()?, "the name of a file"));
+            };
+            redirections.push(Redirection { kind, file });
+        }
+        let next = self.peek_command_token()?;
+        if next.is("|") && !redirections.is_empty() {
+            return Err(ErrorKind::RedirectionBeforePipe.at(next.span));
+        }
+        Ok(redirections)
     }
 
     /// One stage: a command like `grep error`, a call like `first(3)`, or a value
@@ -153,6 +186,7 @@ impl Parser<'_> {
                 WordPart::Expression(self.parse_variable_in_command()?)
             }
             TokenKind::Symbol("${") => WordPart::Expression(self.parse_interpolation()?),
+            TokenKind::Symbol("$(") => WordPart::Expression(self.parse_command_output()?),
             _ => return Ok(None),
         };
         Ok(Some(part))
@@ -194,7 +228,7 @@ impl Parser<'_> {
 }
 
 /// Whether `code` starts with a value that can't be the name of a program: a
-/// number like `1..10`, a list like `[1, 2]`, or anything in `(...)`.
+/// number like `1..10`, a list like `[1, 2]`, anything in `(...)`, or a `spawn`.
 fn starts_with_value(code: &str) -> bool {
     // `[ -f file ]` is a Unix program, so a list has no space after its `[`.
     let is_list = code.strip_prefix('[').is_some_and(|rest| !rest.starts_with(' '));
@@ -203,11 +237,24 @@ fn starts_with_value(code: &str) -> bool {
         .unwrap_or(code.len());
     let number = code[..word_end].split("..").next().unwrap_or_default();
     // `7z` is a program: `z` isn't a unit.
-    code.starts_with('(') || is_list || parse_number(number).is_some()
+    let is_spawn = code[..word_end].trim_end_matches('{') == "spawn";
+    code.starts_with('(') || is_list || is_spawn || parse_number(number).is_some()
 }
 
 fn ends_stage(token: &Token) -> bool {
-    token.is("|") || super::ends_statement(token)
+    token.is("|") || redirection_kind(token).is_some() || super::ends_statement(token)
+}
+
+fn symbol_text(token: &Token) -> String {
+    match token.kind {
+        TokenKind::Symbol(symbol) => symbol.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn redirection_kind(token: &Token) -> Option<RedirectionKind> {
+    let (_, kind) = REDIRECTIONS.iter().find(|(symbol, _)| token.is(symbol))?;
+    Some(*kind)
 }
 
 /// If the command is only `$files` or `${1 + 2}`, that value. It is there to be

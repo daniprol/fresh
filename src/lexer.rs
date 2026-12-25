@@ -17,6 +17,22 @@ use crate::value::{Value, parse_number};
 /// Characters that need a `\` (or quotes) to be used as plain text in a word.
 pub const SPECIAL_CHARACTERS: &str = "|;&\"'$(){}<>#*?[]~\\";
 
+/// Redirections with a name. They need a space before them, so `stderr>` isn't one.
+const COMMAND_START_SYMBOLS: &[&str] = &["err>", "all>"];
+
+/// What people know from bash, and what to write instead. These only count at the
+/// start of a word: `a2>` isn't the file number 2.
+const BASH_REDIRECTIONS: &[(&str, &str)] = &[
+    (
+        "2>&1",
+        "to write the output and the errors to the same file, use `all> file`",
+    ),
+    ("2>", "write errors to a file with `err> file`"),
+    ("1>", "write the output to a file with `> file`"),
+    ("&>", "write the output and the errors to a file with `all> file`"),
+    ("<<", "send text to a command with `\"text\" | command`"),
+];
+
 /// The operators and punctuation of expressions. The longer ones come first, so
 /// that `==` isn't read as two `=`.
 const EXPRESSION_SYMBOLS: &[&str] = &[
@@ -60,11 +76,18 @@ pub struct Lexer<'source> {
     source: &'source str,
     /// How far we have read, in bytes.
     position: usize,
+    /// Whether a comma ends a command, as in the arms of a `match`:
+    /// `1 => echo one, 2 => echo two`. Elsewhere it is plain text.
+    pub comma_ends_command: bool,
 }
 
 impl<'source> Lexer<'source> {
     pub fn new(source: &'source str) -> Lexer<'source> {
-        Lexer { source, position: 0 }
+        Lexer {
+            source,
+            position: 0,
+            comma_ends_command: false,
+        }
     }
 
     pub fn position(&self) -> usize {
@@ -99,17 +122,15 @@ impl<'source> Lexer<'source> {
             return Ok(self.token_from(start, TokenKind::EndOfCode));
         };
 
-        if let Some(construct) = construct_not_supported_yet(rest) {
-            return Err(ErrorKind::NotSupportedYet(construct).at(self.next_character_span()));
-        }
-        if character == '&' {
-            self.reject_bash_ampersand()?;
-        }
-        if rest.starts_with("||") {
-            let advice = "a failing command stops the script, and `try`/`catch` will handle failures";
-            return Err(self.bash_only("||", advice));
-        }
+        self.reject_bash_operator()?;
 
+        let word_start_symbol = COMMAND_START_SYMBOLS.iter().find(|symbol| rest.starts_with(**symbol));
+        if let Some(symbol) = word_start_symbol
+            && self.is_at_word_start()
+        {
+            let kind = self.read_symbol(symbol);
+            return Ok(self.token_from(start, kind));
+        }
         let kind = match character {
             '\n' => {
                 self.advance();
@@ -119,6 +140,12 @@ impl<'source> Lexer<'source> {
             ';' => self.read_symbol(";"),
             '(' => self.read_symbol("("),
             ')' => self.read_symbol(")"),
+            '}' => self.read_symbol("}"),
+            '{' if braces_without_spaces(rest).is_none() => self.read_symbol("{"),
+            '>' if rest.starts_with(">>") => self.read_symbol(">>"),
+            '>' => self.read_symbol(">"),
+            '<' => self.read_symbol("<"),
+            ',' if self.is_final_comma() => self.read_symbol(","),
             '"' => self.read_symbol("\""),
             '\'' => self.read_raw_until('\'')?,
             'r' if rest.starts_with("r\"") && self.is_at_word_start() => {
@@ -127,6 +154,7 @@ impl<'source> Lexer<'source> {
             }
             '\\' if starts_with_escape(rest) => self.read_escaped_character(),
             '$' if rest.starts_with("${") => self.read_symbol("${"),
+            '$' if rest.starts_with("$(") => self.read_symbol("$("),
             '$' if starts_with_variable(rest) => self.read_symbol("$"),
             _ => self.read_bare_text(),
         };
@@ -265,8 +293,15 @@ impl<'source> Lexer<'source> {
             '$' => starts_with_variable(rest) || rest.starts_with("${") || rest.starts_with("$("),
             '\\' => starts_with_escape(rest) || line_continuation(rest).is_some(),
             '&' => rest.starts_with("&&") || is_final_ampersand(rest),
+            ',' => self.is_final_comma(),
             _ => character.is_whitespace(),
         }
+    }
+
+    /// Whether the next comma ends a command. In `echo a,b` it is part of the text.
+    fn is_final_comma(&self) -> bool {
+        let after = self.rest()[1..].chars().next();
+        self.comma_ends_command && after.is_none_or(|character| character.is_whitespace() || character == '}')
     }
 
     /// Reads quoted text where nothing is special except the closing quote.
@@ -315,14 +350,28 @@ impl<'source> Lexer<'source> {
         TokenKind::Quoted(escaped)
     }
 
-    /// Bash's `&&` and a final `&` would change what a line means, so they are
+    /// Some of bash's operators would change what a line means, so they are
     /// errors. Any other `&` is plain text, as in `http://localhost?a=1&b=2`.
-    fn reject_bash_ampersand(&self) -> Result<()> {
-        if self.rest().starts_with("&&") {
+    fn reject_bash_operator(&self) -> Result<()> {
+        let rest = self.rest();
+        if rest.starts_with("||") {
+            return Err(self.bash_only(
+                "||",
+                "a failing command stops the script, unless it is inside `try { ... }`",
+            ));
+        }
+        if rest.starts_with("&&") {
             return Err(self.bash_only("&&", "use `;`, which already stops when a command fails"));
         }
-        if is_final_ampersand(self.rest()) {
-            return Err(self.bash_only("&", "`spawn { ... }` will run commands in the background"));
+        if is_final_ampersand(rest) {
+            return Err(self.bash_only("&", "`spawn { ... }` runs commands in the background"));
+        }
+        if self.is_at_word_start() {
+            for (operator, advice) in BASH_REDIRECTIONS {
+                if rest.starts_with(operator) {
+                    return Err(self.bash_only(operator, advice));
+                }
+            }
         }
         Ok(())
     }
@@ -446,21 +495,6 @@ fn braces_without_spaces(code: &str) -> Option<&str> {
     }
 }
 
-/// If `code` starts with syntax that a later version will bring, its name for
-/// the error message. An error is safer than passing `>` to a command as text.
-fn construct_not_supported_yet(code: &str) -> Option<&'static str> {
-    if code.starts_with(['<', '>']) {
-        return Some("redirections are");
-    }
-    if code.starts_with("$(") {
-        return Some("`$(...)` is");
-    }
-    if code.starts_with('}') || (code.starts_with('{') && braces_without_spaces(code).is_none()) {
-        return Some("`{ ... }` blocks are");
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::TokenKind::*;
@@ -574,6 +608,17 @@ mod tests {
     }
 
     #[test]
+    fn finds_redirections() {
+        assert_eq!(command("ls>a"), [bare("ls"), Symbol(">"), bare("a")]);
+        assert_eq!(command("ls >> a"), [bare("ls"), Symbol(">>"), bare("a")]);
+        assert_eq!(
+            command("ls err> a all> b"),
+            [bare("ls"), Symbol("err>"), bare("a"), Symbol("all>"), bare("b")]
+        );
+        assert_eq!(command("err all"), [bare("err"), bare("all")]);
+    }
+
+    #[test]
     fn skips_comments() {
         let source = "#!/usr/bin/env fresh\ngit # why\n// also a comment\nissue#12 'a'#b";
         let expected = [
@@ -619,7 +664,15 @@ mod tests {
 
     #[test]
     fn explains_operators_of_other_languages() {
-        for (source, expected) in [("a && b", "&&"), ("a || b", "||"), ("server &", "&"), ("a&&b", "&&")] {
+        for (source, expected) in [
+            ("a && b", "&&"),
+            ("a || b", "||"),
+            ("server &", "&"),
+            ("a&&b", "&&"),
+            ("ls 2>&1", "2>&1"),
+            ("ls 2> errors", "2>"),
+            ("cat << END", "<<"),
+        ] {
             match command_error(source) {
                 ErrorKind::BashOnly { operator, .. } => assert_eq!(operator, expected),
                 other => panic!("unexpected error for {source:?}: {other:?}"),

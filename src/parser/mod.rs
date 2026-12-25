@@ -5,16 +5,20 @@
 //!
 //! | File             | Reads                                          |
 //! |------------------|------------------------------------------------|
-//! | `mod.rs`         | statements, and the helpers all files use      |
+//! | `mod.rs`         | the helpers that all files use                 |
+//! | `statements.rs`  | `x = 5`, `if`, `for`, `fn`, `try`...           |
 //! | `commands.rs`    | pipelines, commands and their words            |
 //! | `expressions.rs` | `a + b`, `[1, 2]`, `"Hello ${name}"`, `x => x` |
 //! | `typing.rs`      | what the prompt asks while someone types       |
 
 mod commands;
 mod expressions;
+mod statements;
 mod typing;
 
-use crate::ast::{AssignmentTarget, Program, Statement, Step};
+use std::sync::Arc;
+
+use crate::ast::Program;
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::{Lexer, Token, TokenKind};
 
@@ -33,9 +37,15 @@ pub fn parse(source: &str) -> Result<Program> {
 
 struct Parser<'source> {
     lexer: Lexer<'source>,
+    /// The code, for the functions defined in it.
+    source: Arc<str>,
     /// Whether we are inside the `(...)`, `[...]` or `{...}` of an expression.
     /// A newline means nothing there. Elsewhere it ends the statement.
     inside_brackets: bool,
+    /// Whether a `}` ends the statements we are reading.
+    inside_block: bool,
+    /// Whether `return` makes sense here.
+    inside_function: bool,
     /// What each piece of the code read so far is.
     highlights: Vec<(Span, Highlight)>,
     /// The last word of a command that was read.
@@ -46,106 +56,29 @@ impl<'source> Parser<'source> {
     fn new(source: &'source str) -> Parser<'source> {
         Parser {
             lexer: Lexer::new(source),
+            source: source.into(),
+            inside_block: false,
+            inside_function: false,
             inside_brackets: false,
             highlights: Vec::new(),
             last_word: None,
         }
     }
 
-    // --- Statements ---
-
     fn parse_program(&mut self) -> Result<Program> {
-        let mut statements = Vec::new();
-        loop {
-            let token = self.peek_command_token()?;
-            match token.kind {
-                TokenKind::EndOfCode => return Ok(Program { statements }),
-                TokenKind::Newline | TokenKind::Symbol(";") => {
-                    self.lexer.next_command_token()?;
-                }
-                _ => {
-                    statements.push(self.parse_statement()?);
-                    self.expect_end_of_statement()?;
-                }
-            }
-        }
+        let statements = self.parse_statements()?;
+        Ok(Program { statements })
     }
 
-    fn parse_statement(&mut self) -> Result<Statement> {
-        let code = self.lexer.upcoming_code()?;
-        if let Some((construct, length)) = statement_not_supported_yet(code) {
-            let start = self.lexer.position();
-            let span = Span {
-                start,
-                end: start + length,
-            };
-            return Err(ErrorKind::NotSupportedYet(construct).at(span));
-        }
-        if let Some(assignment) = self.parse_assignment()? {
-            return Ok(assignment);
-        }
-        Ok(Statement::Pipeline(self.parse_pipeline()?))
-    }
-
-    /// `x = 5`, or `None` when the code is something else.
-    ///
-    /// `x = 5` and the command `x 5` start in the same way. So this reads the
-    /// left side first, and goes back to the start if no `=` follows it.
-    fn parse_assignment(&mut self) -> Result<Option<Statement>> {
-        let start = self.lexer.position();
-        let highlight_count = self.highlights.len();
-
-        let target = self.parse_assignment_target();
-        let is_assignment = target.is_ok() && self.peek_token().is_ok_and(|token| token.is("="));
-        if !is_assignment {
-            self.lexer.go_back_to(start);
-            self.highlights.truncate(highlight_count);
-            return Ok(None);
-        }
-
-        let target = target?;
-        if RESERVED_WORDS.contains(&target.variable.as_str()) && target.variable != "env" {
-            return Err(ErrorKind::ReservedWord(target.variable).at(target.span));
-        }
-        self.expect("=")?;
-        self.skip_newlines()?;
-        let value = self.parse_expression()?;
-
-        // `x = git status` is a common slip, and so is bash's `DEBUG=1 npm start`.
-        let next = self.peek_token()?;
-        if !ends_statement(&next) {
-            return Err(ErrorKind::CommandAfterEquals.at(next.span));
-        }
-        Ok(Some(Statement::Assignment { target, value }))
-    }
-
-    /// `users[0].name`
-    fn parse_assignment_target(&mut self) -> Result<AssignmentTarget> {
-        let (variable, mut span) = self.expect_name("a variable")?;
-        self.add_highlight(span, Highlight::Variable);
-        let mut steps = Vec::new();
-        loop {
-            if self.accept(".")? {
-                let (name, name_span) = self.expect_name("the name of a field")?;
-                self.add_highlight(name_span, Highlight::Field);
-                steps.push(Step::Field(name));
-            } else if self.next_is_attached("[") {
-                steps.push(Step::Index(self.parse_index()?));
-            } else {
-                break;
-            }
-            span.end = self.lexer.position();
-        }
-        Ok(AssignmentTarget { variable, steps, span })
-    }
-
-    fn expect_end_of_statement(&mut self) -> Result<()> {
-        let token = self.peek_command_token()?;
-        if ends_statement(&token) {
-            Ok(())
-        } else {
-            Err(unexpected(&token, "the end of the statement"))
-        }
+    /// Runs `parse` with the rules of commands. Even inside the brackets of an
+    /// expression, the commands of a block or a `$(...)` end at the end of the line.
+    fn reading_commands<Content>(&mut self, parse: impl FnOnce(&mut Self) -> Result<Content>) -> Result<Content> {
+        let was_inside_brackets = std::mem::replace(&mut self.inside_brackets, false);
+        let comma_ended_command = std::mem::replace(&mut self.lexer.comma_ends_command, false);
+        let content = parse(self);
+        self.inside_brackets = was_inside_brackets;
+        self.lexer.comma_ends_command = comma_ended_command;
+        content
     }
 
     // --- Helpers for tokens. Unless their name says "command", they read expressions. ---
@@ -219,10 +152,12 @@ impl<'source> Parser<'source> {
     }
 }
 
+/// The closing brackets belong to a block or a `$(...)` around the statement, and
+/// the comma to the arm of a `match`.
 fn ends_statement(token: &Token) -> bool {
     matches!(
         token.kind,
-        TokenKind::Newline | TokenKind::EndOfCode | TokenKind::Symbol(";")
+        TokenKind::Newline | TokenKind::EndOfCode | TokenKind::Symbol(";" | "}" | ")" | ",")
     )
 }
 
@@ -239,27 +174,10 @@ fn unexpected(token: &Token, expected: &str) -> Error {
     ErrorKind::Unexpected { found, expected }.at(token.span)
 }
 
-/// If `code` starts with a statement that a later version will bring, its name
-/// for the error message and how many bytes to point at.
-fn statement_not_supported_yet(code: &str) -> Option<(&'static str, usize)> {
-    let first_word = code.split_whitespace().next()?;
-    let construct = match first_word {
-        "if" => "`if` is",
-        "for" => "`for` is",
-        "fn" => "`fn` is",
-        "match" => "`match` is",
-        "try" => "`try` is",
-        "with" => "`with` is",
-        "return" => "`return` is",
-        "spawn" => "`spawn` is",
-        _ => return None,
-    };
-    Some((construct, first_word.len()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::Statement;
 
     fn statements(source: &str) -> Vec<Statement> {
         parse(source).unwrap().statements
@@ -271,6 +189,63 @@ mod tests {
         assert_eq!(statements("cd src; ls;").len(), 2);
         assert_eq!(statements("\n# go there\ncd src # now\n\n;ls\n").len(), 2);
         assert!(statements("  \n # nothing").is_empty());
+    }
+
+    /// The only statement of the code.
+    fn statement(source: &str) -> Statement {
+        let mut all = statements(source);
+        assert_eq!(all.len(), 1, "for {source:?}");
+        all.remove(0)
+    }
+
+    fn error(source: &str) -> ErrorKind {
+        parse(source).unwrap_err().kind
+    }
+
+    #[test]
+    fn parses_blocks() {
+        for source in ["if a { ls }", "if a {ls}", "if a {\n ls\n}\n", "if (a) { ls; }"] {
+            let Statement::If { then, otherwise, .. } = statement(source) else {
+                panic!("not an if: {source:?}");
+            };
+            assert_eq!((then.len(), otherwise.len()), (1, 0), "for {source:?}");
+        }
+        statement("if a { b } else if c { d } else { e }");
+        statement("if a { b }\nelse { c }");
+        statement("try { a } catch { b }");
+        statement("try {\n a\n}\ncatch (err) {\n b\n}");
+        statement("for x in [1, 2] { echo $x }");
+        statement("with { A: 1, B: a } { npm start }");
+        statement("fn f(a, b = 1) { if a { return }; return b }");
+        assert_eq!(statements("if a { b }\n./run").len(), 2);
+        assert_eq!(statements("for.sh; with-lock a; format").len(), 3);
+    }
+
+    #[test]
+    fn commas_separate_the_arms_of_a_match() {
+        for source in [
+            "match x { 1 | 2 => echo a, b => echo c, }",
+            "match x {\n 1 => echo a,b\n b => { ls; ls }\n}",
+            "match x { 1 => y = 5, _ => echo \"a\", }",
+            "match x { 1 => { echo a, b }, _ => ls }",
+        ] {
+            let Statement::Match { arms, .. } = statement(source) else {
+                panic!("not a match: {source:?}");
+            };
+            assert_eq!(arms.len(), 2, "for {source:?}");
+        }
+        assert_eq!(
+            error("match x { a => ls, _ => ls }"),
+            ErrorKind::UnreachableArm("a".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_statements_out_of_place() {
+        assert_eq!(error("return 5"), ErrorKind::ReturnOutsideFunction);
+        for source in ["ls }", "if a { b } c", "echo )", "x = 5 }"] {
+            assert!(!parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");
+        }
     }
 
     #[test]
@@ -287,7 +262,19 @@ mod tests {
 
     #[test]
     fn knows_when_code_is_unfinished() {
-        for source in ["ls |", "echo \"open", "echo 'open", "git \\", "ls |\n"] {
+        for source in [
+            "ls |",
+            "echo \"open",
+            "echo 'open",
+            "git \\",
+            "ls |\n",
+            "if a {",
+            "fn f(",
+            "try { ls }",
+            "x = $(ls",
+            "match a { 1 =>",
+            "ls >",
+        ] {
             assert!(parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");
         }
         assert!(!parse("| ls").unwrap_err().is_unfinished_code());

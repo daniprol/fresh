@@ -4,7 +4,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::background::BackgroundTask;
 use crate::env::Environment;
+use crate::error::{ErrorKind, Result};
+use crate::exec;
+use crate::streams::Stream;
 use crate::value::Value;
 
 /// How much memory function calls inside each other can use. A thread only takes
@@ -24,6 +28,13 @@ pub struct Shell {
     pub variables: Variables,
     /// How many function calls we are inside of.
     pub call_depth: usize,
+    /// Where commands write, unless they say something else with `> file`.
+    pub output: Stream,
+    pub errors: Stream,
+    /// Whether we are inside a `try`, which needs a copy of what programs write as errors.
+    pub keeps_errors: bool,
+    /// The `spawn` that this shell belongs to, or `None` for the main shell.
+    pub task: Option<Arc<BackgroundTask>>,
 }
 
 impl Shell {
@@ -32,6 +43,39 @@ impl Shell {
             environment: Environment::from_current_process(),
             variables: Variables::default(),
             call_depth: 0,
+            output: Stream::Output,
+            errors: Stream::Errors,
+            keeps_errors: false,
+            task: None,
+        }
+    }
+
+    /// Runs `run` with other streams, and puts the current ones back.
+    pub fn with_streams<Content>(
+        &mut self,
+        output: Stream,
+        errors: Stream,
+        run: impl FnOnce(&mut Shell) -> Result<Content>,
+    ) -> Result<Content> {
+        let old_output = std::mem::replace(&mut self.output, output);
+        let old_errors = std::mem::replace(&mut self.errors, errors);
+        let content = run(self);
+        self.output = old_output;
+        self.errors = old_errors;
+        content
+    }
+
+    /// Fails if the code has to stop now: after Ctrl+C or, in the background,
+    /// after `kill()`. Anything that can take long calls it from time to time.
+    pub fn check_interrupted(&self) -> std::result::Result<(), ErrorKind> {
+        let has_to_stop = match &self.task {
+            Some(task) => task.is_killed(),
+            None => exec::was_interrupted(),
+        };
+        if has_to_stop {
+            Err(ErrorKind::Interrupted)
+        } else {
+            Ok(())
         }
     }
 }

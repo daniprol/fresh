@@ -33,6 +33,10 @@ impl Environment {
         self.variables.insert(name.into(), value.into());
     }
 
+    pub fn remove(&mut self, name: &str) {
+        self.variables.remove(OsStr::new(name));
+    }
+
     /// The user's home folder: `HOME` on Linux and macOS, `USERPROFILE` on Windows.
     pub fn home_folder(&self) -> Option<PathBuf> {
         self.get("HOME").or_else(|| self.get("USERPROFILE")).map(PathBuf::from)

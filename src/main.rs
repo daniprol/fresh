@@ -13,6 +13,8 @@
 //! | `expand.rs`  | `~` and wildcards like `*.log`                            |
 //! | `builtins/`  | the commands inside the shell, like `cd`                  |
 //! | `exec.rs`    | external programs: starting, pipes, waiting, Ctrl+C       |
+//! | `background.rs` | `spawn { ... }`                                        |
+//! | `streams.rs` | where output goes: the terminal, a file or a variable     |
 //! | `value.rs`   | the data that goes through pipelines                      |
 //! | `shell.rs`   | what the shell remembers, like variables                  |
 //! | `table.rs`   | shows that data to people                                 |
@@ -21,6 +23,7 @@
 //! | `report.rs`  | shows an error and its place in the code                  |
 
 mod ast;
+mod background;
 mod builtins;
 mod env;
 mod error;
@@ -32,6 +35,7 @@ mod parser;
 mod repl;
 mod report;
 mod shell;
+mod streams;
 mod table;
 mod value;
 
@@ -66,6 +70,7 @@ fn main() {
         .spawn(|| run(command_line));
     // `join` fails if the thread crashed, which has already printed a message.
     let exit_code = shell.map(|thread| thread.join().unwrap_or(1));
+    background::kill_all();
     std::process::exit(exit_code.expect("the system can start a thread"));
 }
 

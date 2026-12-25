@@ -384,6 +384,7 @@ dependencies = [
  "glob",
  "indexmap",
  "miette",
+ "nix 0.31.4",
  "rayon",
  "regex",
  "rexpect",
