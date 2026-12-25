@@ -133,7 +133,10 @@ fn ls_gives_a_table() {
 
     // With a flag, it is the Unix program.
     assert_eq!(print("ls -a src"), ".\n..\nmain.rs\n");
-    assert!(stderr(&run("ls missing")).starts_with("-c:1:1: ls: missing: No such file"));
+    assert_eq!(
+        stderr(&run("ls missing")),
+        "-c:1:1: ls: missing: No such file or directory\n"
+    );
 }
 
 #[test]
@@ -213,9 +216,27 @@ fn changes_the_folder() {
     let home = home.display();
     assert_eq!(stdout(&output), format!("{home}/src\n{home}\n{home}\n{home}\n/\n"));
 
-    let output = run("cd missing");
-    assert!(stderr(&output).starts_with("-c:1:1: cd: missing: No such file"));
-    assert_eq!(output.status.code(), Some(1));
+    // Everything starts from the new folder: files, wildcards, redirections and programs.
+    let print = |code: &str| stdout(&run_in(folder.path(), code));
+    assert_eq!(print("cd src; echo *.rs ./*.rs ../a.*"), "main.rs ./main.rs ../a.log\n");
+    assert_eq!(print("cd src; ls | map(f => f.path)"), "main.rs\n");
+    assert_eq!(print("cd src; echo hi > new.txt; cd ..; open src/new.txt"), "hi\n");
+}
+
+#[test]
+fn stays_in_the_folder_when_cd_fails() {
+    let folder = example_folder();
+    for (code, reason) in [
+        ("cd missing", "missing: No such file or directory"),
+        ("cd a.log", "a.log: Not a directory"),
+        // An empty variable must not mean the current folder.
+        ("target = \"\"; cd $target; rm a.log", ": No such file or directory"),
+    ] {
+        let output = run_in(folder.path(), code);
+        assert!(stderr(&output).ends_with(&format!("cd: {reason}\n")), "for {code:?}");
+        assert_eq!(output.status.code(), Some(1));
+    }
+    assert!(folder.path().join("a.log").exists());
 }
 
 #[test]
@@ -270,6 +291,58 @@ fn runs_a_script_file() {
     assert_eq!(stdout(&output), "hello\n");
     let expected = format!("{}:4:1: command not found: gti\n", script.display());
     assert_eq!(stderr(&output), expected);
+}
+
+/// Runs one of the scripts in `examples/` in a folder.
+fn run_example(name: &str, folder: &Path) -> Output {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name);
+    Command::new(FRESH).arg(script).current_dir(folder).output().unwrap()
+}
+
+#[test]
+fn runs_the_example_that_cleans_logs() {
+    let folder = TempDir::new().unwrap();
+    let output = run_example("clean-logs.fresh", folder.path());
+    assert_eq!(stdout(&output), "There is no folder called logs here\n");
+    assert_eq!(output.status.code(), Some(1));
+
+    let logs = folder.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    for (name, size) in [("web.log", 3 << 20), ("old api.log", 2 << 20), ("small.log", 5)] {
+        fs::write(logs.join(name), vec![b'x'; size]).unwrap();
+    }
+    let output = run_example("clean-logs.fresh", folder.path());
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        "Compressing 2 files:\n- old api.log (2mb)\n- web.log (3mb)\nDone with 5mb of logs\n"
+    );
+    assert!(logs.join("old api.log.gz").exists() && logs.join("small.log").exists());
+    assert!(!logs.join("web.log").exists());
+
+    let output = run_example("clean-logs.fresh", folder.path());
+    assert_eq!(stdout(&output), "No log is larger than 1mb\n");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn runs_the_example_that_deploys() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("one")).unwrap();
+    fs::write(
+        folder.path().join("servers.json"),
+        r#"[{"name": "web-1", "folder": "one"}, {"name": "web-2", "folder": "missing"}]"#,
+    )
+    .unwrap();
+    let output = run_example("deploy.fresh", folder.path());
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        "server  result\nweb-1   ok\nweb-2   failed with code 1\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let copied = fs::read_to_string(folder.path().join("one/app-1.0.txt")).unwrap();
+    assert_eq!(copied, "built for production\n");
 }
 
 #[test]

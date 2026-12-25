@@ -6,19 +6,19 @@
 
 use std::io::{BufRead, BufReader, Read};
 
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace, system_reason};
 use crate::value::{PipelineData, Value};
 
 /// The input as a list. Text, and the output of a program, become a list of lines.
 ///
 /// `command` is the name of the built-in, for error messages.
-pub fn read_list(command: &str, input: Option<PipelineData>) -> Result<Vec<Value>, ErrorKind> {
+pub fn read_list(command: &str, input: Option<PipelineData>) -> ResultWithoutPlace<Vec<Value>> {
     read_list_start(command, input, usize::MAX)
 }
 
 /// Like [`read_list`], but stops after `count` items. The rest of a program's
 /// output is never read, so `yes | first 3` ends.
-pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize) -> Result<Vec<Value>, ErrorKind> {
+pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize) -> ResultWithoutPlace<Vec<Value>> {
     match input {
         None => Err(missing_input(command)),
         Some(PipelineData::ByteStream(stream)) => {
@@ -37,7 +37,7 @@ pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize)
                 Value::String(text) => text.lines().map(|line| Value::String(line.to_string())).collect(),
                 other => {
                     let message = format!("{command}: expected a list, not {}", other.type_name());
-                    return Err(ErrorKind::Builtin(message));
+                    return Err(ErrorKind::Message(message));
                 }
             };
             items.truncate(count);
@@ -47,7 +47,7 @@ pub fn read_list_start(command: &str, input: Option<PipelineData>, count: usize)
 }
 
 /// The input as it is. The output of a program becomes a list of lines.
-pub fn read_value(command: &str, input: Option<PipelineData>) -> Result<Value, ErrorKind> {
+pub fn read_value(command: &str, input: Option<PipelineData>) -> ResultWithoutPlace<Value> {
     match input {
         Some(PipelineData::Value(value)) => Ok(value),
         other => read_list(command, other).map(Value::List),
@@ -55,7 +55,7 @@ pub fn read_value(command: &str, input: Option<PipelineData>) -> Result<Value, E
 }
 
 /// The input as text. The items of a list become lines, as when a program reads them.
-pub fn read_text(command: &str, input: Option<PipelineData>) -> Result<String, ErrorKind> {
+pub fn read_text(command: &str, input: Option<PipelineData>) -> ResultWithoutPlace<String> {
     match input {
         None => Err(missing_input(command)),
         Some(PipelineData::Value(value)) => Ok(value.to_lines()),
@@ -70,7 +70,7 @@ pub fn read_text(command: &str, input: Option<PipelineData>) -> Result<String, E
 }
 
 /// The input as one value. The output of a program becomes text.
-pub fn into_value(input: PipelineData) -> Result<Value, ErrorKind> {
+pub fn into_value(input: PipelineData) -> ResultWithoutPlace<Value> {
     match input {
         PipelineData::Value(value) => Ok(value),
         PipelineData::ByteStream(_) => {
@@ -92,13 +92,16 @@ fn without_line_end(line: &[u8]) -> String {
 }
 
 fn missing_input(command: &str) -> ErrorKind {
-    ErrorKind::Builtin(format!(
+    ErrorKind::Message(format!(
         "{command}: there is nothing to read. Use it after another command and a `|`"
     ))
 }
 
 fn cannot_read(command: &str, error: &std::io::Error) -> ErrorKind {
-    ErrorKind::Builtin(format!("{command}: can't read the previous command: {error}"))
+    ErrorKind::Message(format!(
+        "{command}: can't read the previous command: {}",
+        system_reason(error)
+    ))
 }
 
 #[cfg(test)]

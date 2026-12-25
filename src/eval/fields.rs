@@ -4,10 +4,8 @@ use std::path::Path;
 
 use indexmap::IndexMap;
 
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace};
 use crate::value::Value;
-
-type Result<T> = std::result::Result<T, ErrorKind>;
 
 /// `value.name`
 ///
@@ -15,7 +13,7 @@ type Result<T> = std::result::Result<T, ErrorKind>;
 /// `stem` and `extension` for file names: those of `photos/cat.png` are `cat`
 /// and `png`. The files that `ls` gives have them too. The output of a command
 /// has `stdout`, `stderr` and `code`, and all the fields of text.
-pub fn get_field(value: &Value, name: &str) -> Result<Value> {
+pub fn get_field(value: &Value, name: &str) -> ResultWithoutPlace<Value> {
     if let Value::Object(fields) = value
         && let Some(field) = fields.get(name)
     {
@@ -31,7 +29,8 @@ pub fn get_field(value: &Value, name: &str) -> Result<Value> {
     }
     match (value, name) {
         (Value::List(items), "length") => Ok(whole_number(items.len())),
-        (Value::Range { start, end }, "length") => Ok(Value::Int((end - start + 1).max(0))),
+        // `saturating` stops at the largest number there is, instead of failing.
+        (Value::Range { start, end }, "length") => Ok(Value::Int(end.saturating_sub(*start).saturating_add(1).max(0))),
         (Value::String(text), "length") => Ok(whole_number(text.chars().count())),
         (Value::String(path), "stem" | "extension") => Ok(part_of_file_name(path, name)),
         (Value::Object(fields), "stem" | "extension") => match fields.get("path") {
@@ -39,10 +38,13 @@ pub fn get_field(value: &Value, name: &str) -> Result<Value> {
             _ => Err(missing_field(fields, name)),
         },
         (Value::Object(fields), _) => Err(missing_field(fields, name)),
-        (Value::String(_), _) => Err(ErrorKind::Value(format!(
+        (Value::String(_), _) => Err(ErrorKind::Message(format!(
             "text has no field `{name}`. To write more text right after a variable, use braces: `${{variable}}.{name}`"
         ))),
-        (other, _) => Err(ErrorKind::Value(format!("{} has no field `{name}`", other.type_name()))),
+        (other, _) => Err(ErrorKind::Message(format!(
+            "{} has no field `{name}`",
+            other.type_name()
+        ))),
     }
 }
 
@@ -64,7 +66,7 @@ pub fn field_names(value: &Value) -> Vec<&str> {
 }
 
 /// `value[index]`. A negative index counts from the end: `files[-1]` is the last one.
-pub fn get_item(value: &Value, index: &Value) -> Result<Value> {
+pub fn get_item(value: &Value, index: &Value) -> ResultWithoutPlace<Value> {
     match (value, index) {
         (Value::List(items), Value::Int(index)) => {
             let position = position_in_list(*index, items.len())?;
@@ -77,7 +79,7 @@ pub fn get_item(value: &Value, index: &Value) -> Result<Value> {
 
 /// Replaces what is at `keys` inside `place`: for `users[0].name`, the keys are
 /// `0` and `"name"`. The last key of an object may be new. Every other must exist.
-pub fn set_inside(place: &mut Value, keys: &[Value], new_value: Value) -> Result<()> {
+pub fn set_inside(place: &mut Value, keys: &[Value], new_value: Value) -> ResultWithoutPlace<()> {
     let [key, inner_keys @ ..] = keys else {
         *place = new_value;
         return Ok(());
@@ -98,7 +100,7 @@ pub fn set_inside(place: &mut Value, keys: &[Value], new_value: Value) -> Result
     set_inside(inner_place, inner_keys, new_value)
 }
 
-fn position_in_list(index: i64, length: usize) -> Result<usize> {
+fn position_in_list(index: i64, length: usize) -> ResultWithoutPlace<usize> {
     let position = if index < 0 { index + length as i64 } else { index };
     if (0..length as i64).contains(&position) {
         return Ok(position as usize);
@@ -107,7 +109,7 @@ fn position_in_list(index: i64, length: usize) -> Result<usize> {
         0 => format!("there is no item {index}: the list is empty"),
         _ => format!("there is no item {index}: the list has {length}, and the first one is 0"),
     };
-    Err(ErrorKind::Value(message))
+    Err(ErrorKind::Message(message))
 }
 
 /// The `stem` or the `extension` of a file name.
@@ -131,7 +133,7 @@ fn missing_field(fields: &IndexMap<String, Value>, name: &str) -> ErrorKind {
         [] => format!("there is no field `{name}`: the object is empty"),
         _ => format!("there is no field `{name}`. The fields are: {}", names.join(", ")),
     };
-    ErrorKind::Value(message)
+    ErrorKind::Message(message)
 }
 
 fn wrong_index(value: &Value, index: &Value) -> ErrorKind {
@@ -143,7 +145,7 @@ fn wrong_index(value: &Value, index: &Value) -> ErrorKind {
         ),
         other => format!("{} has no items", other.type_name()),
     };
-    ErrorKind::Value(message)
+    ErrorKind::Message(message)
 }
 
 #[cfg(test)]
@@ -164,6 +166,11 @@ mod tests {
         assert_eq!(get_item(&users, &Value::Int(0)), Ok(user()));
         assert_eq!(get_item(&users, &Value::Int(-1)), Ok(Value::Null));
         assert_eq!(get_field(&users, "length"), Ok(Value::Int(2)));
+        let everything = Value::Range {
+            start: i64::MIN,
+            end: i64::MAX,
+        };
+        assert_eq!(get_field(&everything, "length"), Ok(Value::Int(i64::MAX)));
         assert_eq!(get_field(&user(), "name"), Ok(text("Ada")));
         assert_eq!(get_item(&user(), &text("name")), Ok(text("Ada")));
         assert_eq!(get_field(&text("photos/cat.png"), "stem"), Ok(text("cat")));
@@ -188,7 +195,7 @@ mod tests {
 
     #[test]
     fn explains_what_is_missing() {
-        let message = |result: Result<Value>| result.unwrap_err().to_string();
+        let message = |result: ResultWithoutPlace<Value>| result.unwrap_err().to_string();
         assert_eq!(
             message(get_field(&user(), "nam")),
             "there is no field `nam`. The fields are: name"

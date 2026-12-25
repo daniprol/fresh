@@ -9,7 +9,7 @@ use super::{fields, pipeline};
 use crate::ast::{Expression, ExpressionKind, FunctionBody, Parameter, Stage};
 use crate::background::BackgroundTask;
 use crate::builtins::{self, Builtin, BuiltinCall, input};
-use crate::error::{ErrorKind, Result, Span};
+use crate::error::{ErrorKind, Result, ResultWithoutPlace, Span};
 use crate::shell::Shell;
 use crate::value::{Function, PipelineData, Value};
 
@@ -44,7 +44,7 @@ pub fn evaluate_call(
     };
     let Value::Function(called) = called else {
         let message = format!("this is {}, not a function, so it can't be called", called.type_name());
-        return Err(ErrorKind::Value(message).at(function.span));
+        return Err(ErrorKind::Message(message).at(function.span));
     };
     let mut values = Vec::new();
     for argument in arguments {
@@ -82,9 +82,8 @@ fn call_builtin(
             None => evaluate(argument, shell)?,
         });
     }
-    let arguments = values;
     let call = BuiltinCall {
-        arguments,
+        arguments: values,
         input,
         shell,
     };
@@ -115,7 +114,7 @@ fn call_process(
             Ok(())
         }
         ("wait", []) => task.wait(shell),
-        _ => Err(ErrorKind::Value(
+        _ => Err(ErrorKind::Message(
             "a background process only has `kill()` and `wait()`".to_string(),
         )),
     };
@@ -126,11 +125,7 @@ fn call_process(
 /// Calls a function of the user from a built-in command like `filter`.
 ///
 /// An error inside the function keeps its own place in the code.
-pub fn call_function(
-    function: &Function,
-    arguments: Vec<Value>,
-    shell: &mut Shell,
-) -> std::result::Result<Value, ErrorKind> {
+pub fn call_function(function: &Function, arguments: Vec<Value>, shell: &mut Shell) -> ResultWithoutPlace<Value> {
     call(function, arguments, shell)?.without_details()
 }
 
@@ -141,14 +136,14 @@ pub fn call_with_input(
     input: Option<PipelineData>,
     mut arguments: Vec<Value>,
     shell: &mut Shell,
-) -> std::result::Result<Value, ErrorKind> {
+) -> ResultWithoutPlace<Value> {
     if let Some(input) = input {
         arguments.insert(0, input::into_value(input)?);
     }
     call(function, arguments, shell)
 }
 
-fn call(function: &Function, arguments: Vec<Value>, shell: &mut Shell) -> std::result::Result<Value, ErrorKind> {
+fn call(function: &Function, arguments: Vec<Value>, shell: &mut Shell) -> ResultWithoutPlace<Value> {
     shell.check_interrupted()?;
     let parameters = &function.definition.parameters;
     let required_count = parameters
@@ -160,7 +155,7 @@ fn call(function: &Function, arguments: Vec<Value>, shell: &mut Shell) -> std::r
     }
     if shell.call_depth == DEEPEST_CALL {
         let message = format!("`{function}` went more than {DEEPEST_CALL} calls deep. Does it call itself forever?");
-        return Err(ErrorKind::Value(message));
+        return Err(ErrorKind::Message(message));
     }
 
     let mut locals: HashMap<String, Value> = HashMap::clone(&function.captured);
@@ -214,5 +209,5 @@ fn wrong_argument_count(function: &Function, required_count: usize, given_count:
         1 => "1 argument".to_string(),
         _ => format!("{parameter_count} arguments"),
     };
-    ErrorKind::Value(format!("`{function}` needs {needed}, but it got {given_count}"))
+    ErrorKind::Message(format!("`{function}` needs {needed}, but it got {given_count}"))
 }

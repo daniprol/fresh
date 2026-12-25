@@ -4,7 +4,7 @@ use serde_json::Value as JsonValue;
 
 use super::input::{read_text, read_value};
 use super::{Builtin, BuiltinCall, BuiltinResult};
-use crate::error::{ErrorKind, line_and_column};
+use crate::error::{ErrorKind, ResultWithoutPlace, line_and_column};
 use crate::table::column_names;
 use crate::value::Value;
 
@@ -26,7 +26,7 @@ fn from(call: BuiltinCall) -> BuiltinResult {
     let format = format_name("from", &call.arguments, &["json", "csv", "yaml", "toml", "lines"])?;
     let command = format!("from {format}");
     let text = read_text(&command, call.input)?;
-    parse(&format, &text).map_err(|reason| ErrorKind::Builtin(format!("{command}: {reason}")))
+    parse(&format, &text).map_err(|reason| ErrorKind::Message(format!("{command}: {reason}")))
 }
 
 /// `to <format>`: writes data as text.
@@ -42,15 +42,15 @@ fn to(call: BuiltinCall) -> BuiltinResult {
     match text {
         // Printing adds the last newline again.
         Ok(text) => Ok(Value::String(text.trim_end().to_string())),
-        Err(reason) => Err(ErrorKind::Builtin(format!("{command}: {reason}"))),
+        Err(reason) => Err(ErrorKind::Message(format!("{command}: {reason}"))),
     }
 }
 
 /// The format in `from json` or `to json`, if it is one that the command supports.
-fn format_name(command: &str, arguments: &[Value], supported: &[&str]) -> Result<String, ErrorKind> {
+fn format_name(command: &str, arguments: &[Value], supported: &[&str]) -> ResultWithoutPlace<String> {
     let [format] = arguments else {
         let message = format!("{command}: expected one format: {}", supported.join(", "));
-        return Err(ErrorKind::Builtin(message));
+        return Err(ErrorKind::Message(message));
     };
     let format = format.to_string();
     if !supported.contains(&format.as_str()) {
@@ -58,7 +58,7 @@ fn format_name(command: &str, arguments: &[Value], supported: &[&str]) -> Result
             "{command}: unknown format `{format}`. Use one of: {}",
             supported.join(", ")
         );
-        return Err(ErrorKind::Builtin(message));
+        return Err(ErrorKind::Message(message));
     }
     Ok(format)
 }

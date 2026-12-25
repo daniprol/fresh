@@ -5,27 +5,24 @@
 use std::cmp::Ordering;
 
 use crate::ast::{BinaryOperator, UnaryOperator};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace};
 use crate::value::Value;
 
-/// The error has no place in the code yet: the caller adds it.
-type OperatorResult = Result<Value, ErrorKind>;
-
-pub fn apply_unary(operator: UnaryOperator, value: &Value) -> OperatorResult {
+pub fn apply_unary(operator: UnaryOperator, value: &Value) -> ResultWithoutPlace<Value> {
     match (operator, value) {
         (UnaryOperator::Not, Value::Bool(value)) => Ok(Value::Bool(!value)),
         (UnaryOperator::Negate, Value::Int(value)) => value.checked_neg().map(Value::Int).ok_or_else(too_large),
         (UnaryOperator::Negate, Value::Float(value)) => Ok(Value::Float(-value)),
-        (UnaryOperator::Not, other) => Err(ErrorKind::Value(format!(
+        (UnaryOperator::Not, other) => Err(ErrorKind::Message(format!(
             "`not` needs true or false, not {}",
             other.type_name()
         ))),
-        (UnaryOperator::Negate, other) => Err(ErrorKind::Value(format!("{} can't be negative", other.type_name()))),
+        (UnaryOperator::Negate, other) => Err(ErrorKind::Message(format!("{} can't be negative", other.type_name()))),
     }
 }
 
 /// `and` and `or` are not here, because they don't always evaluate both sides.
-pub fn apply_binary(operator: BinaryOperator, left: &Value, right: &Value) -> OperatorResult {
+pub fn apply_binary(operator: BinaryOperator, left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     match operator {
         BinaryOperator::Equal => Ok(Value::Bool(are_equal(left, right))),
         BinaryOperator::NotEqual => Ok(Value::Bool(!are_equal(left, right))),
@@ -38,7 +35,7 @@ pub fn apply_binary(operator: BinaryOperator, left: &Value, right: &Value) -> Op
                 start: *start,
                 end: *end,
             }),
-            _ => Err(ErrorKind::Value(
+            _ => Err(ErrorKind::Message(
                 "a range needs two whole numbers, like `1..10`".to_string(),
             )),
         },
@@ -47,7 +44,7 @@ pub fn apply_binary(operator: BinaryOperator, left: &Value, right: &Value) -> Op
         BinaryOperator::Multiply => multiply(left, right),
         BinaryOperator::Divide => divide(left, right),
         BinaryOperator::Remainder => remainder(left, right),
-        BinaryOperator::And | BinaryOperator::Or => unreachable!("evaluated in eval/mod.rs"),
+        BinaryOperator::And | BinaryOperator::Or => unreachable!("evaluated in eval/expressions.rs"),
     }
 }
 
@@ -61,14 +58,14 @@ pub fn are_equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-fn compare(left: &Value, right: &Value, is_expected: fn(Ordering) -> bool) -> OperatorResult {
+fn compare(left: &Value, right: &Value, is_expected: fn(Ordering) -> bool) -> ResultWithoutPlace<Value> {
     match left.compare(right) {
         Some(ordering) => Ok(Value::Bool(is_expected(ordering))),
         None => Err(cannot("compare", "with", left, right)),
     }
 }
 
-fn add(left: &Value, right: &Value) -> OperatorResult {
+fn add(left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     let sum = match (left, right) {
         (Value::Int(left), Value::Int(right)) => left.checked_add(*right).map(Value::Int),
         (Value::Size(left), Value::Size(right)) => left.checked_add(*right).map(Value::Size),
@@ -81,7 +78,7 @@ fn add(left: &Value, right: &Value) -> OperatorResult {
                 left.type_name(),
                 right.type_name()
             );
-            return Err(ErrorKind::Value(message));
+            return Err(ErrorKind::Message(message));
         }
         _ => match (as_float(left), as_float(right)) {
             (Some(left), Some(right)) => Some(Value::Float(left + right)),
@@ -91,7 +88,7 @@ fn add(left: &Value, right: &Value) -> OperatorResult {
     sum.ok_or_else(too_large)
 }
 
-fn subtract(left: &Value, right: &Value) -> OperatorResult {
+fn subtract(left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     let difference = match (left, right) {
         (Value::Int(left), Value::Int(right)) => left.checked_sub(*right).map(Value::Int),
         (Value::Size(size), Value::Size(other)) => {
@@ -108,7 +105,7 @@ fn subtract(left: &Value, right: &Value) -> OperatorResult {
     difference.ok_or_else(too_large)
 }
 
-fn multiply(left: &Value, right: &Value) -> OperatorResult {
+fn multiply(left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     if let (Value::Int(left), Value::Int(right)) = (left, right) {
         return left.checked_mul(*right).map(Value::Int).ok_or_else(too_large);
     }
@@ -131,7 +128,7 @@ fn multiply(left: &Value, right: &Value) -> OperatorResult {
     }
 }
 
-fn divide(left: &Value, right: &Value) -> OperatorResult {
+fn divide(left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     match (left, right) {
         // `10mb / 2mb` is the number 5.
         (Value::Size(left), Value::Size(right)) => return divide_whole(*left as i64, *right as i64),
@@ -156,7 +153,7 @@ fn divide(left: &Value, right: &Value) -> OperatorResult {
 }
 
 /// `6 / 2` is the whole number 3, and `5 / 2` is 2.5.
-fn divide_whole(left: i64, right: i64) -> OperatorResult {
+fn divide_whole(left: i64, right: i64) -> ResultWithoutPlace<Value> {
     if right == 0 {
         return Err(division_by_zero());
     }
@@ -167,7 +164,7 @@ fn divide_whole(left: i64, right: i64) -> OperatorResult {
 }
 
 /// What is left after dividing: `7 % 3` is 1.
-fn remainder(left: &Value, right: &Value) -> OperatorResult {
+fn remainder(left: &Value, right: &Value) -> ResultWithoutPlace<Value> {
     match (left, right) {
         (Value::Int(_), Value::Int(0)) => Err(division_by_zero()),
         (Value::Int(left), Value::Int(right)) => left.checked_rem(*right).map(Value::Int).ok_or_else(too_large),
@@ -188,7 +185,7 @@ fn as_float(value: &Value) -> Option<f64> {
 }
 
 /// Sizes and durations are stored as whole bytes and milliseconds, never below zero.
-fn whole_amount(amount: f64) -> Result<u64, ErrorKind> {
+fn whole_amount(amount: f64) -> ResultWithoutPlace<u64> {
     if amount < 0.0 {
         return Err(below_zero());
     }
@@ -200,7 +197,7 @@ fn whole_amount(amount: f64) -> Result<u64, ErrorKind> {
 
 /// "can't compare text with a number"
 fn cannot(action: &str, link: &str, left: &Value, right: &Value) -> ErrorKind {
-    ErrorKind::Value(format!(
+    ErrorKind::Message(format!(
         "can't {action} {} {link} {}",
         left.type_name(),
         right.type_name()
@@ -208,15 +205,15 @@ fn cannot(action: &str, link: &str, left: &Value, right: &Value) -> ErrorKind {
 }
 
 fn too_large() -> ErrorKind {
-    ErrorKind::Value("the result is too large".to_string())
+    ErrorKind::Message("the result is too large".to_string())
 }
 
 fn below_zero() -> ErrorKind {
-    ErrorKind::Value("the result would be negative, but sizes and durations can't be".to_string())
+    ErrorKind::Message("the result would be negative, but sizes and durations can't be".to_string())
 }
 
 fn division_by_zero() -> ErrorKind {
-    ErrorKind::Value("can't divide by zero".to_string())
+    ErrorKind::Message("can't divide by zero".to_string())
 }
 
 #[cfg(test)]

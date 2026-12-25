@@ -6,7 +6,7 @@ use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ast::Command;
-use crate::error::{ErrorKind, Result, Span};
+use crate::error::{ErrorKind, Result, Span, system_reason};
 use crate::shell::Shell;
 use crate::value::{ByteStream, PipelineData};
 
@@ -43,9 +43,9 @@ pub fn start_program(
     command: &Command,
 ) -> Result<RunningProgram> {
     let mut process = std::process::Command::new(name);
-    process.args(arguments);
+    process.args(arguments).current_dir(&shell.current_folder);
     process.env_clear().envs(&shell.environment.variables);
-    let cannot_run = |error: std::io::Error| start_error(name, &error).at(command.name.span);
+    let cannot_run = |error: std::io::Error| start_error(name, &error, shell).at(command.name.span);
     let output = if feeds_next_stage {
         Stdio::piped()
     } else {
@@ -104,14 +104,15 @@ fn detach_from_terminal(process: &mut std::process::Command) {
 }
 
 /// Explains why a program could not be started.
-fn start_error(name: &str, error: &std::io::Error) -> ErrorKind {
-    if error.kind() == IoErrorKind::NotFound {
+fn start_error(name: &str, error: &std::io::Error, shell: &Shell) -> ErrorKind {
+    let reason = if !shell.current_folder.is_dir() {
+        "the current folder doesn't exist any more".to_string()
+    } else if error.kind() == IoErrorKind::NotFound {
         return ErrorKind::CommandNotFound(name.to_string());
-    }
-    let reason = if std::path::Path::new(name).is_dir() {
+    } else if shell.find_path(name).is_dir() {
         "it is a folder (use `cd` to go there)".to_string()
     } else {
-        error.to_string()
+        system_reason(error)
     };
     ErrorKind::CannotRun {
         name: name.to_string(),

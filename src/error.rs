@@ -32,6 +32,10 @@ pub const INTERRUPTED_EXIT_CODE: i32 = 130;
 /// Shorthand for "a value of type `T`, or a fresh [`Error`]".
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The same for functions that don't know which code they work for. Their caller
+/// does, and adds the place with [`ErrorKind::at`].
+pub type ResultWithoutPlace<T> = std::result::Result<T, ErrorKind>;
+
 /// What went wrong.
 ///
 /// `#[error("...")]` (from the `thiserror` crate) writes the message shown to
@@ -76,6 +80,11 @@ pub enum ErrorKind {
     )]
     CommandAfterEquals,
 
+    #[error(
+        "expected `{{` after the condition. To check if a command works, write `if $(command).code == 0 {{ ... }}`"
+    )]
+    CommandAsCondition,
+
     #[error("redirections go at the end of the pipeline, after the last command")]
     RedirectionBeforePipe,
 
@@ -97,12 +106,9 @@ pub enum ErrorKind {
     #[error("unknown escape `\\{0}`: write `\\\\{0}`, or use a raw string like r\"\\{0}\"")]
     UnknownEscape(char),
 
-    /// An operator people know from bash that fresh leaves out on purpose.
-    #[error("`{operator}` is not part of fresh: {advice}")]
-    BashOnly {
-        operator: &'static str,
-        advice: &'static str,
-    },
+    /// Something people know from bash or other languages that fresh leaves out on purpose.
+    #[error("`{syntax}` is not part of fresh: {advice}")]
+    LeftOut { syntax: &'static str, advice: &'static str },
 
     // --- An expression could not be evaluated. ---
     #[error("there is no variable called `{0}`. Text needs quotes, like \"{0}\", and a command needs `$({0})`")]
@@ -113,10 +119,6 @@ pub enum ErrorKind {
 
     #[error("write `env.NAME = \"value\"` to set an environment variable")]
     WrongEnvironmentTarget,
-
-    /// A value that doesn't fit where it is used, like `1 + "a"`.
-    #[error("{0}")]
-    Value(String),
 
     // --- A command could not be started, or it failed. ---
     #[error("command not found: {0}")]
@@ -140,9 +142,14 @@ pub enum ErrorKind {
     #[error("interrupted")]
     Interrupted,
 
-    /// A built-in command failed, with its own message.
+    /// Anything else, already explained in words, like `can't add text and a number`.
     #[error("{0}")]
-    Builtin(String),
+    Message(String),
+
+    /// `exit 3`. It isn't a mistake, but it has to leave every block and function
+    /// in the same way as an error. `try` doesn't catch it.
+    #[error("`exit {0}` ended the code")]
+    Exit(i32),
 
     /// An error that already knows its place. A built-in like `filter` gives it
     /// when the function it calls fails, to point inside that function.
@@ -176,14 +183,11 @@ impl Error {
     /// 2 for bad syntax, 126 for "cannot run it" and 127 for "not found".
     pub fn exit_code(&self) -> i32 {
         match &self.kind {
-            ErrorKind::CommandFailed { exit_code, .. } => *exit_code,
+            ErrorKind::CommandFailed { exit_code, .. } | ErrorKind::Exit(exit_code) => *exit_code,
             ErrorKind::Interrupted => INTERRUPTED_EXIT_CODE,
             ErrorKind::CommandNotFound(_) | ErrorKind::VariableAsCommand(_) => 127,
             ErrorKind::CannotRun { .. } => 126,
-            ErrorKind::Builtin(_)
-            | ErrorKind::Value(_)
-            | ErrorKind::UnknownVariable(_)
-            | ErrorKind::UnknownFunction(_) => 1,
+            ErrorKind::Message(_) | ErrorKind::UnknownVariable(_) | ErrorKind::UnknownFunction(_) => 1,
             _ => 2,
         }
     }
@@ -198,6 +202,16 @@ impl Error {
                 | ErrorKind::NothingAfterPipe
                 | ErrorKind::UnexpectedEnd { .. }
         )
+    }
+}
+
+/// Why the operating system refused something, without the code that Rust adds to
+/// it: `No such file or directory`, not `No such file or directory (os error 2)`.
+pub fn system_reason(error: &std::io::Error) -> String {
+    let message = error.to_string();
+    match message.split_once(" (os error") {
+        Some((reason, _)) => reason.to_string(),
+        None => message,
     }
 }
 

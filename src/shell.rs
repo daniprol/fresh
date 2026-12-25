@@ -1,12 +1,13 @@
-//! What the shell remembers between statements: environment variables and
-//! ordinary variables.
+//! What the shell remembers between statements: the current folder, environment
+//! variables and ordinary variables.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::background::BackgroundTask;
 use crate::env::Environment;
-use crate::error::{ErrorKind, Result};
+use crate::error::{ErrorKind, Result, ResultWithoutPlace};
 use crate::exec;
 use crate::streams::Stream;
 use crate::value::Value;
@@ -18,10 +19,13 @@ pub const STACK_SIZE: usize = 256 * 1024 * 1024;
 
 /// The state of a running shell. Every part of the evaluator works on it.
 ///
-/// A clone is an independent copy: `parallel` gives one to each function it
-/// runs, so they can't disturb each other.
+/// A clone is an independent copy: `spawn` and `parallel` give one to the code
+/// they run, so it can't disturb the rest.
 #[derive(Clone)]
 pub struct Shell {
+    /// Where `cd` went. The process also has a current folder, but only one for all
+    /// its threads: a `cd` inside `spawn { ... }` would move the whole shell.
+    pub current_folder: PathBuf,
     /// `env.HOME`, `env.PATH`... Every program we start receives these.
     pub environment: Environment,
     /// `x = 5`
@@ -40,6 +44,8 @@ pub struct Shell {
 impl Shell {
     pub fn new() -> Shell {
         Shell {
+            // It fails if the folder was deleted. `.` then gives an error when it is used.
+            current_folder: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             environment: Environment::from_current_process(),
             variables: Variables::default(),
             call_depth: 0,
@@ -48,6 +54,19 @@ impl Shell {
             keeps_errors: false,
             task: None,
         }
+    }
+
+    /// Where a path written in the code is, starting from the current folder.
+    ///
+    /// `impl AsRef<Path>` accepts anything that can be a path, like a `String`.
+    pub fn find_path(&self, path: impl AsRef<Path>) -> PathBuf {
+        let path = path.as_ref();
+        if path.as_os_str().is_empty() {
+            // It stays empty, which is an error for whoever uses it. Otherwise an
+            // empty variable would mean the current folder: `cd $target; rm -r *`.
+            return PathBuf::new();
+        }
+        self.current_folder.join(path)
     }
 
     /// Runs `run` with other streams, and puts the current ones back.
@@ -67,7 +86,7 @@ impl Shell {
 
     /// Fails if the code has to stop now: after Ctrl+C or, in the background,
     /// after `kill()`. Anything that can take long calls it from time to time.
-    pub fn check_interrupted(&self) -> std::result::Result<(), ErrorKind> {
+    pub fn check_interrupted(&self) -> ResultWithoutPlace<()> {
         let has_to_stop = match &self.task {
             Some(task) => task.is_killed(),
             None => exec::was_interrupted(),

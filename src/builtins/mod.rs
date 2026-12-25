@@ -21,7 +21,7 @@ pub mod input;
 mod lists;
 mod text;
 
-use crate::error::ErrorKind;
+use crate::error::ResultWithoutPlace;
 use crate::shell::Shell;
 use crate::value::{PipelineData, Value};
 
@@ -49,7 +49,7 @@ pub struct BuiltinCall<'shell> {
 
 /// The value a built-in gives to the next stage, or what went wrong. The place
 /// in the source code is added by the caller.
-pub type BuiltinResult = std::result::Result<Value, ErrorKind>;
+pub type BuiltinResult = ResultWithoutPlace<Value>;
 
 /// The built-ins of each file.
 const GROUPS: &[&[Builtin]] = &[

@@ -242,6 +242,24 @@ mod tests {
     }
 
     #[test]
+    fn explains_the_keywords_of_other_languages() {
+        for (source, expected) in [
+            ("while true { ls }", "while"),
+            ("let x = 5", "let"),
+            ("export A=5", "export"),
+        ] {
+            match error(source) {
+                ErrorKind::LeftOut { syntax, .. } => assert_eq!(syntax, expected),
+                other => panic!("unexpected error for {source:?}: {other:?}"),
+            }
+        }
+        assert_eq!(error("if grep -q a b.txt { ls }"), ErrorKind::CommandAsCondition);
+        // They are not reserved, so they still work as names.
+        statement("function = 5");
+        statement("./while true");
+    }
+
+    #[test]
     fn rejects_statements_out_of_place() {
         assert_eq!(error("return 5"), ErrorKind::ReturnOutsideFunction);
         for source in ["ls }", "if a { b } c", "echo )", "x = 5 }"] {
@@ -274,6 +292,7 @@ mod tests {
             "try { ls }",
             "x = $(ls",
             "match a { 1 =>",
+            "match a {\n _ => ls\n",
             "ls >",
         ] {
             assert!(parse(source).unwrap_err().is_unfinished_code(), "for {source:?}");

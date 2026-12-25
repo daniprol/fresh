@@ -12,7 +12,7 @@ use indexmap::IndexMap;
 use crate::ast::FunctionDefinition;
 use crate::background::BackgroundTask;
 use crate::builtins::formats::to_json;
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace};
 use crate::shell::SharedVariables;
 
 /// Any piece of data in fresh.
@@ -126,7 +126,7 @@ impl Value {
     /// If the command failed, this is the moment when that becomes an error. So
     /// `$(...)` can be checked with `.code`, and nobody uses a wrong output by
     /// accident: `rm -r $(find-folder)/old` deletes nothing if `find-folder` fails.
-    pub fn without_details(self) -> Result<Value, ErrorKind> {
+    pub fn without_details(self) -> ResultWithoutPlace<Value> {
         let Value::CommandOutput(output) = self else {
             return Ok(self);
         };

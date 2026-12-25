@@ -24,7 +24,9 @@ feel at home.
 
 - `cargo test` runs everything. `prek install` sets up the git hooks
   (`prek.toml`), and CI runs the same ones.
-- Unit tests live at the end of the file they test. `tests/scripts.rs` runs code
-  through the real program and `tests/interactive.rs` types into a real prompt.
+- Unit tests live at the end of the file they test. `tests/commands.rs`
+  and `tests/language.rs` run code through the real program, and
+  `tests/interactive.rs` types into a real prompt.
+- The scripts in `examples/` are tests too: `tests/commands.rs` runs them.
 - A change in behavior comes with a test, and with an update of the README or
   the docs when users can notice it.

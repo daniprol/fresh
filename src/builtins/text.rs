@@ -27,7 +27,7 @@ pub const BUILTINS: &[Builtin] = &[
 fn detect(call: BuiltinCall) -> BuiltinResult {
     if texts(&call.arguments) != ["columns"] {
         let message = "detect: expected `detect columns`, as in `df | detect columns`";
-        return Err(ErrorKind::Builtin(message.to_string()));
+        return Err(ErrorKind::Message(message.to_string()));
     }
     let text = read_text("detect columns", call.input)?;
     Ok(Value::List(detect_columns(&text)))
@@ -180,9 +180,9 @@ fn parse(call: BuiltinCall) -> BuiltinResult {
     let arguments = texts(&call.arguments);
     let [template] = arguments.as_slice() else {
         let message = "parse: expected a template, like `parse \"{user}:{uid}\"`";
-        return Err(ErrorKind::Builtin(message.to_string()));
+        return Err(ErrorKind::Message(message.to_string()));
     };
-    let (pattern, names) = compile_template(template).map_err(ErrorKind::Builtin)?;
+    let (pattern, names) = compile_template(template).map_err(ErrorKind::Message)?;
 
     let mut rows = Vec::new();
     for line in read_list("parse", call.input)? {

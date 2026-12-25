@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{calls, evaluate};
 use crate::ast::{Command, Expression, ExpressionKind, Pipeline, Redirection, RedirectionKind, Stage};
 use crate::builtins::{self, BuiltinCall};
-use crate::error::{ErrorKind, Result, Span};
+use crate::error::{ErrorKind, Result, Span, system_reason};
 use crate::exec::{self, RunningProgram};
 use crate::expand;
 use crate::shell::Shell;
@@ -76,7 +76,10 @@ pub fn capture_output(pipeline: &Pipeline, span: Span, shell: &mut Shell) -> Res
     let (stdout, failure) = match result {
         Ok(None | Some(Value::Null)) => (printed, None),
         Ok(Some(Value::String(text))) => (text, None),
-        Ok(Some(value)) => return Ok(value),
+        Ok(Some(value)) => {
+            show_printed_text(printed, span, shell)?;
+            return Ok(value);
+        }
         Err(error) => match error.kind {
             ErrorKind::CommandFailed { name, exit_code, .. } => (printed, Some((name, exit_code))),
             _ => return Err(error),
@@ -97,7 +100,10 @@ pub fn run_function_command(pipeline: &Pipeline, shell: &mut Shell) -> Result<Va
     let value = shell.with_streams(output, errors, |shell| run_for_value(pipeline, shell))?;
     let printed = capture.finish();
     match value {
-        Some(value) if value != Value::Null => Ok(value),
+        Some(value) if value != Value::Null => {
+            show_printed_text(printed, first_span(pipeline), shell)?;
+            Ok(value)
+        }
         _ if printed.is_empty() => Ok(Value::Null),
         _ => Ok(Value::String(printed)),
     }
@@ -186,10 +192,7 @@ fn start_middle_stage(stage: &Stage, input: Option<PipelineData>, shell: &mut Sh
     match started? {
         Started::Finished(Value::Null) => Ok(Started::Finished(Value::String(printed))),
         started => {
-            // The value goes to the next stage, so the printed text goes where it always does.
-            if !printed.is_empty() {
-                print_value(&Value::String(printed), stage_span(stage), shell)?;
-            }
+            show_printed_text(printed, stage_span(stage), shell)?;
             Ok(started)
         }
     }
@@ -218,7 +221,7 @@ fn evaluate_stage(expression: &Expression, input: Option<PipelineData>, shell: &
         return value.without_details().map_err(|kind| kind.at(expression.span));
     }
     let message = "this is a value, so it can't read what comes from `|`. Put it first".to_string();
-    Err(ErrorKind::Value(message).at(expression.span))
+    Err(ErrorKind::Message(message).at(expression.span))
 }
 
 /// Runs `name argument argument`: a function of the user, a built-in or a program.
@@ -232,7 +235,7 @@ fn run_command(
     let mut words = expand::expand_word(&command.name, shell)?;
     if words.is_empty() {
         let message = "there is no command to run: the list is empty".to_string();
-        return Err(ErrorKind::Value(message).at(command.name.span));
+        return Err(ErrorKind::Message(message).at(command.name.span));
     }
     for argument in &command.arguments {
         words.extend(expand::expand_word(argument, shell)?);
@@ -245,9 +248,8 @@ fn run_command(
         return Ok(Started::Finished(value));
     }
     if let Some(builtin) = builtins::find(&name, &words) {
-        let arguments = words;
         let call = BuiltinCall {
-            arguments,
+            arguments: words,
             input,
             shell,
         };
@@ -283,14 +285,16 @@ fn with_redirections<Content>(
     for Redirection { kind, file } in redirections {
         let path = match expand::expand_word(file, shell)?.as_slice() {
             [path] => expand::text_in_command(path),
-            _ => return Err(ErrorKind::Value("expected a single file".to_string()).at(file.span)),
+            _ => return Err(ErrorKind::Message("expected a single file".to_string()).at(file.span)),
         };
+        let real_path = shell.find_path(&path);
         let opened = match kind {
-            RedirectionKind::Input => File::open(&path),
-            RedirectionKind::AppendOutput => OpenOptions::new().append(true).create(true).open(&path),
-            RedirectionKind::Output | RedirectionKind::Errors | RedirectionKind::All => File::create(&path),
+            RedirectionKind::Input => File::open(real_path),
+            RedirectionKind::AppendOutput => OpenOptions::new().append(true).create(true).open(real_path),
+            RedirectionKind::Output | RedirectionKind::Errors | RedirectionKind::All => File::create(real_path),
         };
-        let opened = opened.map_err(|error| ErrorKind::Value(format!("{path}: {error}")).at(file.span))?;
+        let opened =
+            opened.map_err(|error| ErrorKind::Message(format!("{path}: {}", system_reason(&error))).at(file.span))?;
         if let RedirectionKind::Input = kind {
             input = Some(PipelineData::ByteStream(ByteStream::File(opened)));
             continue;
@@ -309,7 +313,16 @@ fn with_redirections<Content>(
 }
 
 fn start_capture(also_to: Option<Stream>, span: Span) -> Result<(Stream, Capture)> {
-    Capture::start(also_to).map_err(|error| ErrorKind::Value(format!("can't collect the output: {error}")).at(span))
+    Capture::start(also_to).map_err(|error| ErrorKind::Message(format!("can't collect the output: {error}")).at(span))
+}
+
+/// A function can print and also return a value. The value is the result, so the
+/// text that we collected meanwhile goes where it would have gone.
+fn show_printed_text(printed: String, span: Span, shell: &Shell) -> Result<()> {
+    if printed.is_empty() {
+        return Ok(());
+    }
+    print_value(&Value::String(printed), span, shell)
 }
 
 /// Prints the result of a pipeline.
@@ -320,7 +333,7 @@ fn print_value(value: &Value, span: Span, shell: &Shell) -> Result<()> {
         (value, Stream::Output) => table::print(value),
         (value, stream) => stream.write(table::render(value, false).as_bytes()),
     };
-    printed.map_err(|error| ErrorKind::Value(format!("can't print the result: {error}")).at(span))
+    printed.map_err(|error| ErrorKind::Message(format!("can't print the result: {}", system_reason(&error))).at(span))
 }
 
 fn stage_span(stage: &Stage) -> Span {

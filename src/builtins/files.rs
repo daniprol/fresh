@@ -7,7 +7,8 @@ use chrono::{DateTime, Local};
 use indexmap::IndexMap;
 
 use super::{Builtin, BuiltinCall, BuiltinResult, formats, texts};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace, system_reason};
+use crate::shell::Shell;
 use crate::value::Value;
 
 pub const BUILTINS: &[Builtin] = &[
@@ -30,20 +31,26 @@ pub const BUILTINS: &[Builtin] = &[
 /// several paths, as in `ls *`, each path is a row.
 fn ls(call: BuiltinCall) -> BuiltinResult {
     let paths = texts(&call.arguments);
-    let rows = match paths.as_slice() {
-        [] => list_folder(Path::new(".")),
-        [path] if Path::new(path).is_dir() => list_folder(Path::new(path)),
-        _ => paths.iter().map(|path| describe_file(Path::new(path))).collect(),
-    };
-    rows.map(Value::List)
+    let shell = call.shell;
+    match paths.as_slice() {
+        [] => list_folder(".", shell),
+        [path] if shell.find_path(path).is_dir() => list_folder(path, shell),
+        _ => {
+            let mut rows = Vec::new();
+            for path in &paths {
+                rows.push(describe_file(Path::new(path), shell)?);
+            }
+            Ok(Value::List(rows))
+        }
+    }
 }
 
 /// A row for each file in a folder, sorted by name.
-fn list_folder(folder: &Path) -> Result<Vec<Value>, ErrorKind> {
+fn list_folder(folder: &str, shell: &Shell) -> BuiltinResult {
     let cannot_read = |error| file_error("ls", folder, &error);
 
     let mut names = Vec::new();
-    for entry in folder.read_dir().map_err(cannot_read)? {
+    for entry in shell.find_path(folder).read_dir().map_err(cannot_read)? {
         let name = entry.map_err(cannot_read)?.file_name();
         if !name.to_string_lossy().starts_with('.') {
             names.push(name);
@@ -54,24 +61,25 @@ fn list_folder(folder: &Path) -> Result<Vec<Value>, ErrorKind> {
     let mut rows = Vec::new();
     for name in names {
         // For the current folder, `main.rs` is nicer than `./main.rs`.
-        let path = if folder == Path::new(".") {
+        let path = if folder == "." {
             name.into()
         } else {
-            folder.join(name)
+            Path::new(folder).join(name)
         };
-        rows.push(describe_file(&path)?);
+        rows.push(describe_file(&path, shell)?);
     }
-    Ok(rows)
+    Ok(Value::List(rows))
 }
 
 /// The row of one file: `{name, path, type, size, modified}`.
-fn describe_file(path: &Path) -> Result<Value, ErrorKind> {
+fn describe_file(path: &Path, shell: &Shell) -> ResultWithoutPlace<Value> {
+    let real_path = shell.find_path(path);
     // `metadata` follows links, so a link to a folder counts as a folder. It
     // fails when the target is missing, and then we describe the link itself.
-    let metadata = path
+    let metadata = real_path
         .metadata()
-        .or_else(|_| path.symlink_metadata())
-        .map_err(|error| file_error("ls", path, &error))?;
+        .or_else(|_| real_path.symlink_metadata())
+        .map_err(|error| file_error("ls", &path.to_string_lossy(), &error))?;
 
     let file_type = if metadata.is_dir() {
         "dir"
@@ -102,34 +110,39 @@ fn describe_file(path: &Path) -> Result<Value, ErrorKind> {
 fn open(call: BuiltinCall) -> BuiltinResult {
     let paths = texts(&call.arguments);
     let [path] = paths.as_slice() else {
-        return Err(ErrorKind::Builtin(
+        return Err(ErrorKind::Message(
             "open: expected a single file, like `open data.json`".to_string(),
         ));
     };
-    let path = Path::new(path);
-    if path.is_dir() {
-        let message = format!("open: {} is a folder (use `ls` to see its files)", path.display());
-        return Err(ErrorKind::Builtin(message));
+    let real_path = call.shell.find_path(path);
+    if real_path.is_dir() {
+        let message = format!("open: {path} is a folder (use `ls` to see its files)");
+        return Err(ErrorKind::Message(message));
     }
 
-    let text = std::fs::read_to_string(path).map_err(|error| file_error("open", path, &error))?;
+    let text = std::fs::read_to_string(&real_path).map_err(|error| file_error("open", path, &error))?;
     // Excel starts its files with an invisible mark that is not part of the text.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
 
-    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let extension = real_path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
     match extension.as_str() {
-        "json" | "csv" | "yaml" | "yml" | "toml" => formats::parse(&extension, text)
-            .map_err(|reason| ErrorKind::Builtin(format!("open: {}: {reason}", path.display()))),
+        "json" | "csv" | "yaml" | "yml" | "toml" => {
+            formats::parse(&extension, text).map_err(|reason| ErrorKind::Message(format!("open: {path}: {reason}")))
+        }
         // The last newline ends the last line. Printing adds it again.
         _ => Ok(Value::String(text.strip_suffix('\n').unwrap_or(text).to_string())),
     }
 }
 
-fn file_error(command: &str, path: &Path, error: &std::io::Error) -> ErrorKind {
+fn file_error(command: &str, path: &str, error: &std::io::Error) -> ErrorKind {
     let reason = if error.kind() == IoErrorKind::InvalidData {
         "it is not a text file".to_string()
     } else {
-        error.to_string()
+        system_reason(error)
     };
-    ErrorKind::Builtin(format!("{command}: {}: {reason}", path.display()))
+    ErrorKind::Message(format!("{command}: {path}: {reason}"))
 }
