@@ -43,7 +43,7 @@ nav = [
     { "Architecture" = "internals/architecture.md" },
     { "Design decisions" = "internals/design-decisions.md" },
   ] },
-  { "Roadmap" = "roadmap.md" },
+  { "Status" = "roadmap.md" },
 ]
 
 # --- Look and feel ---
@@ -91,12 +91,6 @@ primary = "custom"
 accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
-
-# A page with `status: planned` in its front matter gets a marker in the
-# sidebar. Remove that line, and the note at the top of the page, once the
-# feature ships.
-[project.extra.status]
-planned = "Planned, not available yet"
 
 # --- Markdown features ---
 

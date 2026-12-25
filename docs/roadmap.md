@@ -1,74 +1,36 @@
 ---
-description: What fresh can do today, and what each of the four build phases adds.
+description: What fresh can do, what it leaves out on purpose, and what is missing for now.
 ---
 
-# Roadmap
+# Status
 
-fresh is built in four phases. Each one ends with something you can use.
+fresh is version 0.1. Everything in this documentation works, and you can use it for daily commands and for scripts.
+It is young, though, so [keep your login shell](getting-started/install.md#keep-your-current-login-shell).
 
-| Phase | What it adds | Status |
-| --- | --- | --- |
-| 1. Core shell | Run programs and connect them | Available |
-| 2. Values and data | Variables, tables, `filter` and `map` | Available |
-| 3. Scripting | `if`, `for`, `fn`, `try`, redirections, converters | Available |
-| 4. Interactive polish | Highlighting, suggestions, completion | Available |
+## What works
 
-All four phases are done.
+| Area | What you get |
+| --- | --- |
+| [Commands](guide/commands-and-pipes.md) | Programs, pipes, wildcards and quotes. A failing command stops the rest |
+| [Prompt](guide/interactive-prompt.md) | Colors, suggestions, history, ++tab++ completion and errors that point at the mistake |
+| [Data](guide/structured-data.md) | Tables from `ls` and `open`, with `filter`, `map` and `sort-by` |
+| [Converters](guide/converting-text-to-data.md) | JSON, CSV, YAML, TOML, aligned columns and templates |
+| [Scripts](guide/control-flow.md) | `if`, `for`, `match`, `fn`, `try`, redirections and `$( )` |
+| [Background and parallel work](guide/background-and-parallel.md) | `spawn` and `parallel` |
 
-## Phase 1: core shell
+## Left out on purpose
 
-The shell you can use today:
+- **POSIX syntax.** Bash scripts run in Bash. [Design decisions](internals/design-decisions.md) explains why.
+- **`while`, `break` and `continue`.** Loop over a range or a list, and leave a function early with `return`.
+- **`&&` and `||`.** A `;` already stops after a failure, and `try` handles one.
+- **Named arguments.** Functions take their arguments by position.
 
-- An interactive prompt with history, script files, and `fresh -c "..."`
-- Programs connected by pipes, without loading the data into memory
-- `cd`, `echo` and `exit`
-- Wildcards, quotes, comments and `~`
-- ++ctrl+c++ stops the program and keeps the shell
-- A failing command stops the script
+## Left out for now
 
-```console
-$ git log --oneline | grep fix | wc -l
-```
+- **Packages.** You [build fresh from source](getting-started/install.md).
+- **A startup file and `alias`.** Variables and functions that you define at the prompt last until you close it.
+- **Job control.** There is no `fg` or `bg`. Start background work with `spawn`.
+- **Appending errors to a file.** There is `err>`, but no `err>>`.
+- **Windows.** fresh compiles there, but most of its tests only run on Linux and macOS.
 
-Read more: [Commands and pipes](guide/commands-and-pipes.md)
-
-## Phase 2: values and data
-
-Built-in commands pass real values to each other instead of text:
-
-- [Variables and strings](guide/variables-and-strings.md) with `${...}`
-- [Environment variables](guide/environment-variables.md) under `env`
-- [Sizes and durations](reference/types-and-units.md) such as `50mb` and `2s`
-- [Tables](guide/structured-data.md) from `ls` and `open`, with `sort`, `first`, `filter`, `map`
-  and `sort-by`
-
-```fresh
-ls | filter(f => f.size > 1mb) | sort-by(size)
-```
-
-## Phase 3: scripting
-
-The language you need to write a deploy or cleanup script:
-
-- [Control flow](guide/control-flow.md), [functions](guide/functions.md) and
-  [error handling](guide/error-handling.md)
-- [Redirections and captured output](guide/redirections-and-capture.md)
-- [Converters](guide/converting-text-to-data.md) such as `from json` and `detect columns`
-- [Background and parallel work](guide/background-and-parallel.md)
-
-```fresh
-try {
-    git pull
-} catch (err) {
-    echo "Failed (code ${err.code})"
-}
-```
-
-## Phase 4: interactive polish
-
-[The prompt](guide/interactive-prompt.md) helps you while you type:
-
-- Live syntax highlighting, with known commands in green and unknown ones in red
-- Suggestions from your history
-- Tab completion for files, commands, variables and the fields of an object
-- Error messages that point at the exact place in your code
+Found something else? [Open an issue](https://github.com/daniprol/fresh/issues).

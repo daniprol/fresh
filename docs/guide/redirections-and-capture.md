@@ -65,8 +65,9 @@ git log | grep fix | sort > fixes.txt err> errors.txt
 find / -name "*.conf" err> /dev/null
 ```
 
-This hides what programs write. When a command of fresh itself fails, such as `cd` or `ls`, that is not output but an
-error that stops the script. To go on after it, use [`try`](error-handling.md).
+This hides what programs write, but a program that fails still stops the script. `find` does that when there is a folder
+it can't open. When a command of fresh itself fails, such as `cd` or `ls`, that is not output but an
+error that stops the script. To go on in either case, use [`try`](error-handling.md).
 
 ### Save data
 

@@ -13,7 +13,7 @@ press ++enter++.
 | --- | --- |
 | Green | A command that exists |
 | Red | A command that does not exist, or code that can't be right |
-| Magenta | Keywords, such as `true` |
+| Magenta | Keywords, such as `if`, `for` and `true` |
 | Cyan | Variables, such as `$user` |
 | Yellow | Text and numbers, with their units |
 | Gray | Comments, and the suggestion after your cursor |
@@ -69,6 +69,17 @@ A program that runs and then fails gets one line, because it has usually explain
 ```text
 ~/fresh ❯ grep missing README.md
 fresh: grep failed with exit code 1
+```
+
+If your fingers type Bash, the message says what to write instead:
+
+```text
+~/fresh ❯ npm test && npm run build
+  × `&&` is not part of fresh: use `;`, which already stops when a command fails
+   ╭────
+ 1 │ npm test && npm run build
+   ·          ──
+   ╰────
 ```
 
 Scripts show errors in the same way, with the name of the file. When the output goes to a log or another program, each
