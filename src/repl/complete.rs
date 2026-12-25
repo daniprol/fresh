@@ -4,9 +4,8 @@
 use rustyline::completion::Pair;
 
 use super::names::complete_name;
-use super::programs::{commands_starting_with, expand_home, is_program};
+use super::programs::{commands_starting_with, find_path_from_home, is_program};
 use crate::ast::Word;
-use crate::env::Environment;
 use crate::error::{Error, ErrorKind};
 use crate::lexer::SPECIAL_CHARACTERS;
 use crate::parser;
@@ -46,14 +45,13 @@ pub fn complete(code: &str, shell: &Shell) -> (usize, Vec<Pair>) {
     let Some(word) = word_before_cursor(code) else {
         return (code.len(), Vec::new());
     };
-    let environment = &shell.environment;
     let candidates = match word.command.as_deref() {
         // Every command there is would be too much to list.
         None if word.text.is_empty() => Vec::new(),
         None if !word.text.contains('/') => complete_command(&word, shell),
-        None => complete_file(&word, FileFilter::Programs, environment),
-        Some("cd") => complete_file(&word, FileFilter::Folders, environment),
-        Some(_) => complete_file(&word, FileFilter::All, environment),
+        None => complete_file(&word, FileFilter::Programs, shell),
+        Some("cd") => complete_file(&word, FileFilter::Folders, shell),
+        Some(_) => complete_file(&word, FileFilter::All, shell),
     };
     (word.start, candidates)
 }
@@ -103,7 +101,7 @@ fn open_quote(code: &str) -> Option<char> {
 fn complete_command(word: &WordBeforeCursor, shell: &Shell) -> Vec<Pair> {
     let mut candidates = Vec::new();
     for name in shell.variables.names() {
-        // The functions of the user are always called with parentheses.
+        // `greet Ada` works too, but `greet("Ada")` works everywhere.
         if name.starts_with(&word.text) && matches!(shell.variables.get(name), Some(Value::Function(_))) {
             let call = format!("{name}(");
             candidates.push(Pair {
@@ -112,7 +110,7 @@ fn complete_command(word: &WordBeforeCursor, shell: &Shell) -> Vec<Pair> {
             });
         }
     }
-    for name in commands_starting_with(&word.text, &shell.environment) {
+    for name in commands_starting_with(&word.text, shell) {
         candidates.push(Pair {
             replacement: written_as_word(&name, true, word.open_quote),
             display: name,
@@ -123,14 +121,14 @@ fn complete_command(word: &WordBeforeCursor, shell: &Shell) -> Vec<Pair> {
 
 /// The files in the folder of the word that start with its last part: for
 /// `src/ma`, the files in `src` that start with `ma`.
-fn complete_file(word: &WordBeforeCursor, filter: FileFilter, environment: &Environment) -> Vec<Pair> {
+fn complete_file(word: &WordBeforeCursor, filter: FileFilter, shell: &Shell) -> Vec<Pair> {
     let name_start = word.text.rfind('/').map_or(0, |slash| slash + 1);
     let (typed_folder, name_prefix) = word.text.split_at(name_start);
     let folder = match typed_folder {
-        "" => ".".into(),
+        "" => shell.current_folder.clone(),
         // Quotes keep `~` as plain text.
-        _ if word.open_quote.is_some() => typed_folder.into(),
-        _ => expand_home(typed_folder, environment),
+        _ if word.open_quote.is_some() => shell.find_path(typed_folder),
+        _ => find_path_from_home(typed_folder, shell),
     };
     let Ok(files) = folder.read_dir() else {
         return Vec::new();

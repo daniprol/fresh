@@ -146,7 +146,7 @@ pub fn evaluate_condition(expression: &Expression, shell: &mut Shell) -> Result<
                 "expected true or false, not {}: compare it, as in `x != 0` or `name != \"\"`",
                 other.type_name()
             );
-            Err(ErrorKind::Value(message).at(expression.span))
+            Err(ErrorKind::Message(message).at(expression.span))
         }
     }
 }

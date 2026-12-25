@@ -7,6 +7,14 @@ use crate::ast::{AssignmentTarget, Block, FunctionBody, FunctionDefinition, Matc
 use crate::error::{ErrorKind, Result, Span};
 use crate::lexer::{TokenKind, name_length};
 
+/// How other languages start a statement, and what to write instead.
+const FOREIGN_KEYWORDS: &[(&str, &str)] = &[
+    ("while", "`for item in list { ... }` is the only loop"),
+    ("let", "write `name = value`"),
+    ("export", "write `env.NAME = \"value\"`"),
+    ("function", "write `fn name() { ... }`"),
+];
+
 impl Parser<'_> {
     /// The statements up to the end of the code, or up to the `}` of a block.
     pub(super) fn parse_statements(&mut self) -> Result<Block> {
@@ -58,11 +66,28 @@ impl Parser<'_> {
             "return" => self.parse_return(),
             "try" => self.parse_try(),
             "with" => self.parse_with(),
-            _ => match self.parse_assignment()? {
-                Some(assignment) => Ok(assignment),
-                None => Ok(Statement::Pipeline(self.parse_pipeline()?)),
-            },
+            _ => {
+                if let Some(assignment) = self.parse_assignment()? {
+                    return Ok(assignment);
+                }
+                self.reject_foreign_keyword()?;
+                Ok(Statement::Pipeline(self.parse_pipeline()?))
+            }
         }
+    }
+
+    /// Explains the keywords that people bring from other languages. They aren't
+    /// reserved: `function = f => f.name` is a fine variable.
+    fn reject_foreign_keyword(&mut self) -> Result<()> {
+        let word = keyword(self.lexer.upcoming_code()?);
+        let start = self.lexer.position();
+        for (syntax, advice) in FOREIGN_KEYWORDS {
+            if word == *syntax {
+                let end = start + word.len();
+                return Err(ErrorKind::LeftOut { syntax, advice }.at(Span { start, end }));
+            }
+        }
+        Ok(())
     }
 
     /// Moves past a word of the language that must come next, like the `in` of a `for`.
@@ -100,6 +125,14 @@ impl Parser<'_> {
     fn parse_if(&mut self) -> Result<Statement> {
         self.expect_keyword("if")?;
         let condition = self.parse_expression()?;
+        // `if grep -q error log.txt { ... }` is how bash checks a command.
+        let next = self.peek_token()?;
+        if matches!(
+            next.kind,
+            TokenKind::Name(_) | TokenKind::Number(_) | TokenKind::Quoted(_) | TokenKind::Symbol("\"" | "/" | ".")
+        ) {
+            return Err(ErrorKind::CommandAsCondition.at(next.span));
+        }
         let then = self.parse_block()?;
         let mut otherwise = Vec::new();
         if self.accept_keyword_after_block("else")? {
@@ -138,10 +171,13 @@ impl Parser<'_> {
             if self.accept("}")? {
                 return Ok(Statement::Match { value, arms });
             }
-            let start = self.peek_token()?.span;
+            let next = self.peek_token()?;
+            if next.kind == TokenKind::EndOfCode {
+                return Err(unexpected(&next, "`}`"));
+            }
             // Usually a text without quotes, which would silently match everything.
             if let Some(name) = arms.last().and_then(pattern_for_anything) {
-                return Err(ErrorKind::UnreachableArm(name).at(start));
+                return Err(ErrorKind::UnreachableArm(name).at(next.span));
             }
             arms.push(self.parse_match_arm()?);
         }

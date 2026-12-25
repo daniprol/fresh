@@ -1,0 +1,25 @@
+#!/usr/bin/env fresh
+# Copies a build to every server listed in servers.json, and says how each one went:
+#
+#     [{ "name": "web-1", "folder": "/srv/web-1" }, ...]
+
+fn deploy(server, version = "latest") {
+    try {
+        cp app.txt "${server.folder}/app-${version}.txt" err> errors.log
+        return { server: server.name, result: "ok" }
+    } catch (err) {
+        return { server: server.name, result: "failed with code ${err.code}" }
+    }
+}
+
+with { MODE: "production" } {
+    sh -c 'echo "built for $MODE"' > app.txt
+}
+
+results = $(open servers.json | map(server => deploy(server, "1.0")))
+$results
+
+failed = $($results | filter(r => r.result != "ok"))
+if failed.length > 0 {
+    exit 1
+}

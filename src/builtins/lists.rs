@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use super::input::{read_list, read_list_start};
 use super::{Builtin, BuiltinCall, BuiltinResult};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, ResultWithoutPlace};
 use crate::value::Value;
 
 pub const BUILTINS: &[Builtin] = &[
@@ -34,12 +34,12 @@ pub const BUILTINS: &[Builtin] = &[
 fn sort(call: BuiltinCall) -> BuiltinResult {
     if !call.arguments.is_empty() {
         let message = "sort: expected no arguments. To sort by a field, use `sort-by(name)`";
-        return Err(ErrorKind::Builtin(message.to_string()));
+        return Err(ErrorKind::Message(message.to_string()));
     }
     let mut items = read_list("sort", call.input)?;
     if items.iter().any(|item| matches!(item, Value::Object(_))) {
         let message = "sort: objects have no order of their own. Choose a field, like `sort-by(name)`";
-        return Err(ErrorKind::Builtin(message.to_string()));
+        return Err(ErrorKind::Message(message.to_string()));
     }
     check_can_sort("sort", items.iter())?;
     items.sort_by(sort_order);
@@ -48,7 +48,7 @@ fn sort(call: BuiltinCall) -> BuiltinResult {
 
 /// Fails unless all the values can be compared with each other. Always call it
 /// before sorting with [`sort_order`], which can't report an error.
-pub fn check_can_sort<'values>(command: &str, values: impl Iterator<Item = &'values Value>) -> Result<(), ErrorKind> {
+pub fn check_can_sort<'values>(command: &str, values: impl Iterator<Item = &'values Value>) -> ResultWithoutPlace<()> {
     let mut values = values.filter(|value| **value != Value::Null);
     let Some(first) = values.next() else { return Ok(()) };
     for value in std::iter::once(first).chain(values) {
@@ -59,7 +59,7 @@ pub fn check_can_sort<'values>(command: &str, values: impl Iterator<Item = &'val
             } else {
                 format!("{command}: can't compare {left} with {right}")
             };
-            return Err(ErrorKind::Builtin(message));
+            return Err(ErrorKind::Message(message));
         }
     }
     Ok(())
@@ -98,15 +98,15 @@ fn last(call: BuiltinCall) -> BuiltinResult {
 }
 
 /// The number in `first 5` (a text) or `first(5)` (an integer).
-fn item_count(command: &str, arguments: &[Value]) -> Result<usize, ErrorKind> {
+fn item_count(command: &str, arguments: &[Value]) -> ResultWithoutPlace<usize> {
     match arguments {
         [] => Ok(1),
         [count] => count.to_string().parse().map_err(|_| {
-            ErrorKind::Builtin(format!(
+            ErrorKind::Message(format!(
                 "{command}: expected how many items, like `{command} 5`, not `{count}`"
             ))
         }),
-        _ => Err(ErrorKind::Builtin(format!("{command}: expected a single number"))),
+        _ => Err(ErrorKind::Message(format!("{command}: expected a single number"))),
     }
 }
 

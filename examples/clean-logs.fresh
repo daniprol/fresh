@@ -1,0 +1,30 @@
+#!/usr/bin/env fresh
+# Compresses the large log files in the folder `logs`, using every core:
+#
+#     fresh examples/clean-logs.fresh
+
+limit = 1mb
+
+if $(ls -d logs err> /dev/null).code != 0 {
+    echo "There is no folder called logs here"
+    exit 1
+}
+
+large = $(ls logs | filter(f => f.extension == "log" and f.size > limit) | sort-by(size))
+
+match large.length {
+    0 => {
+        echo "No log is larger than ${limit}"
+        exit
+    }
+    count => echo "Compressing ${count} files:"
+}
+
+total = 0b
+for file in large {
+    echo "- ${file.name} (${file.size})"
+    total = total + file.size
+}
+
+$large | parallel(file => gzip $file)
+echo "Done with ${total} of logs"

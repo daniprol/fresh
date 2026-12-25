@@ -203,11 +203,7 @@ impl Parser<'_> {
             "true" => Value::Bool(true),
             "false" => Value::Bool(false),
             "null" => Value::Null,
-            "env" => {
-                self.add_highlight(token.span, Highlight::Variable);
-                return Ok(ExpressionKind::Variable(name.to_string()));
-            }
-            name if RESERVED_WORDS.contains(&name) => return Err(unexpected(token, "a value")),
+            name if RESERVED_WORDS.contains(&name) && name != "env" => return Err(unexpected(token, "a value")),
             name => {
                 self.add_highlight(token.span, Highlight::Variable);
                 return Ok(ExpressionKind::Variable(name.to_string()));

@@ -5,11 +5,13 @@
 //! files: `*.log`, `file?.txt`, `[a-c].md` or `src/**/*.rs`. Only unquoted text
 //! is expanded, so `"*.log"` stays as it is.
 
+use std::path::Path;
+
 use glob::{MatchOptions, Pattern};
 
 use crate::ast::{Word, WordPart};
 use crate::env::Environment;
-use crate::error::{ErrorKind, Result};
+use crate::error::{ErrorKind, Result, ResultWithoutPlace};
 use crate::eval::evaluate;
 use crate::shell::Shell;
 use crate::value::Value;
@@ -66,7 +68,7 @@ pub fn expand_word(word: &Word, shell: &mut Shell) -> Result<Vec<Value>> {
     }
 
     if has_wildcards {
-        let files = matching_files(&pattern);
+        let files = matching_files(&pattern, &shell.current_folder);
         if !files.is_empty() {
             return Ok(files.into_iter().map(Value::String).collect());
         }
@@ -93,14 +95,14 @@ fn file_path(value: &Value) -> Option<String> {
 
 /// The arguments for an external program, which only understands text. A list
 /// becomes one argument per item: `git add $files`.
-pub fn to_program_arguments(values: &[Value]) -> std::result::Result<Vec<String>, ErrorKind> {
+pub fn to_program_arguments(values: &[Value]) -> ResultWithoutPlace<Vec<String>> {
     let mut arguments = Vec::new();
     for value in values {
         match value {
             Value::List(items) => arguments.extend(to_program_arguments(items)?),
             // Passing the text "null" would be a bad surprise: `rm $file`.
             Value::Null => {
-                return Err(ErrorKind::Value("one of the arguments is null, not text".to_string()));
+                return Err(ErrorKind::Message("one of the arguments is null, not text".to_string()));
             }
             other => arguments.push(text_in_command(other)),
         }
@@ -119,17 +121,28 @@ pub fn split_home_folder<'text>(bare: &'text str, environment: &Environment) -> 
 }
 
 /// The files that match, sorted by name. Empty if the pattern isn't valid.
-fn matching_files(pattern: &str) -> Vec<String> {
-    let Ok(paths) = glob::glob_with(pattern, MATCH_OPTIONS) else {
+fn matching_files(pattern: &str, current_folder: &Path) -> Vec<String> {
+    let full_pattern = if Path::new(pattern).is_absolute() {
+        pattern.to_string()
+    } else {
+        format!("{}/{pattern}", Pattern::escape(&current_folder.to_string_lossy()))
+    };
+    let Ok(paths) = glob::glob_with(&full_pattern, MATCH_OPTIONS) else {
         return Vec::new();
     };
-    // `glob` leaves out a leading `./`, but it matters: `./build*.sh` runs a
-    // script of this folder, while `build.sh` is searched in `PATH`.
+    // A leading `./` gets lost below, but it matters: `./build*.sh` runs a script
+    // of this folder, while `build.sh` is searched in `PATH`.
     let prefix = if pattern.starts_with("./") { "./" } else { "" };
 
     let mut files = Vec::new();
     // `flatten` skips the folders we aren't allowed to read.
     for path in paths.flatten() {
+        // The files are written like the pattern: from the current folder, if it was.
+        let path = if Path::new(pattern).is_absolute() {
+            &path
+        } else {
+            path.strip_prefix(current_folder).unwrap_or(&path)
+        };
         files.push(format!("{prefix}{}", path.display()));
     }
     files
