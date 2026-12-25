@@ -56,7 +56,8 @@ echo "Files to check:" *.md
 
 ### exit
 
-`exit [code]` leaves the shell. The code is a number from 0 to 255, and 0 if you leave it out.
+`exit [code]` leaves the shell. The code is a number from 0 to 255, and 0 if you leave it out. Inside `spawn`,
+it only ends that block.
 
 ```fresh
 exit 1

@@ -60,12 +60,17 @@ web.kill()
 api.kill()
 ```
 
-The block can hold several commands, which run one after the other. It works on a copy of your variables, so what it
-changes stays inside.
+The block can hold several commands, which run one after the other. It has its own variables and its own current folder,
+so a `cd` inside it doesn't move your shell:
+
+```fresh
+api = spawn { cd api; npm start }
+```
 
 ### Wait for the end
 
-`wait()` pauses until the block has finished. If something failed in there, `wait()` fails too:
+`wait()` pauses until the block has finished. If something failed in there, or it ended with a code other than 0, as in
+`exit 1`, `wait()` fails too:
 
 ```fresh
 tests = spawn { npm test }

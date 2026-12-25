@@ -80,7 +80,7 @@ for host in ["web-1", "web-2"] {
 }
 ```
 
-Work can also run at the same time:
+[`examples/`](examples) has two complete scripts. Work can also run at the same time:
 
 ```bash
 server = spawn { npm run dev }                             # in the background

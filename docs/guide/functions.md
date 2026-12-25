@@ -118,7 +118,8 @@ fn largest(files, count = 3) {
 ls | largest(5) | map(f => f.name)
 ```
 
-If the function returns nothing, the next command reads what it printed. So `report() | grep error` works as well.
+If the function returns nothing, the next command reads what it printed. So `report() | grep error` works as well. If it does
+both, the next command gets the value, and the printed text appears on the screen.
 
 ## Arrow functions
 
