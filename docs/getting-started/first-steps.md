@@ -1,10 +1,10 @@
 ---
-description: A five-minute tour of the fresh shell, covering commands, folders, pipes, Ctrl+C and exit.
+description: A five-minute tour of the fresh shell, covering commands, pipes, failures, tables and a first script.
 ---
 
 # First steps
 
-This tour takes about five minutes and uses only what works today. You need a
+This tour takes about five minutes. You need a
 [working build](install.md) and the folder you cloned.
 
 In the examples, `$ ` stands for the prompt. Type what comes after it. The real prompt shows your current
@@ -18,7 +18,7 @@ From the cloned `fresh` folder, in your usual terminal:
 $ ./target/release/fresh
 ```
 
-Everything from here until step 7 happens inside fresh.
+Everything from here until step 9 happens inside fresh.
 
 ## 2. Run some commands
 
@@ -28,6 +28,8 @@ Type a command the way you would in any other shell:
 $ git status
 $ ls -la
 ```
+
+Commands turn green while you type if they exist, and red if they don't. ++tab++ completes names.
 
 `git` and `ls -la` are ordinary programs on your computer. fresh finds them through your `PATH`, starts
 them, and passes along the arguments you typed after the name.
@@ -92,6 +94,12 @@ $ ls docs
 $ open Cargo.toml
 ```
 
+The columns have names, and a size is a real size. This keeps the files over 8 KB in `src`, from small to large:
+
+```console
+$ ls src | filter(f => f.size > 8kb) | sort-by(size)
+```
+
 The output of other programs can become a table too:
 
 ```console
@@ -100,7 +108,31 @@ $ ps | detect columns | first 5
 
 [Structured data](../guide/structured-data.md) explains what you can do with one.
 
-## 8. Leave
+## 8. Write a script
+
+Save this in the folder you are in as `sizes.fresh`, with your usual editor:
+
+```fresh
+fn report(folder, limit = 8kb) {
+    large = $(ls $folder | filter(f => f.size > limit))
+    echo "${folder} has ${large.length} files over ${limit}"
+}
+
+for folder in ["src", "docs"] {
+    report $folder
+}
+```
+
+Run it with fresh, and delete it when you are done:
+
+```console
+$ ./target/release/fresh sizes.fresh
+$ rm sizes.fresh
+```
+
+If you make a mistake, fresh shows the line and doesn't run any of the script when it isn't valid code.
+
+## 9. Leave
 
 `exit` closes the shell. You can give it a status code, which tells the program that started fresh how
 things went:
@@ -120,25 +152,9 @@ is all you need.
 
 ## What comes next
 
-You can filter that table of files by their real size:
-
-```fresh
-ls | filter(f => f.size > 1mb) | sort-by(size)
-```
-
-You can also write scripts with [conditions and loops](../guide/control-flow.md),
-[functions](../guide/functions.md) and [error handling](../guide/error-handling.md):
-
-```fresh
-try {
-    git pull
-} catch (err) {
-    echo "Failed (code ${err.code}): ${err.stderr}"
-}
-```
-
-Where to go from here:
-
 - [Commands and pipes](../guide/commands-and-pipes.md) explains the basics in more detail.
 - [Coming from Bash](coming-from-bash.md) puts both languages side by side.
+- [Structured data](../guide/structured-data.md) shows what else you can do with a table.
+- [Control flow](../guide/control-flow.md), [functions](../guide/functions.md) and
+  [error handling](../guide/error-handling.md) are what you need to write scripts.
 - [Built-in commands](../reference/built-in-commands.md) lists everything that comes with fresh.

@@ -28,7 +28,8 @@ These commands are part of fresh itself. Anything else you type runs as an exter
 
 **How to read the signatures.** `[dir]` is optional, `<path>` is required, and `...` means any
 number can follow. Commands with parentheses take them directly after the name, without a space: `map(f => f.name)`.
-`fn` stands for a function, usually an arrow function such as `f => f.name`.
+`fn` stands for a function, usually an arrow function such as `f => f.name`. The others can be called both ways:
+`first 10` and `first(10)` do the same.
 
 ## Names shared with Unix programs
 
@@ -90,6 +91,22 @@ file becomes a string.
 open orders.json
 ```
 
+### filter
+
+`filter(fn)` keeps the items for which the function returns `true`.
+
+```fresh
+ls | filter(f => f.size > 1mb)
+```
+
+### map
+
+`map(fn)` replaces each item with the result of the function.
+
+```fresh
+ls | map(f => f.name)
+```
+
 ### sort
 
 `sort` sorts a list, from small to large or from A to Z. `null` goes last. Values of different kinds, such as a
@@ -107,6 +124,15 @@ git branch | sort
 git branch | sort | reverse
 ```
 
+### sort-by
+
+`sort-by(field)` sorts a table by one of its fields, from small to large. `sort-by(fn)` sorts by the result of a function.
+
+```fresh
+ls | sort-by(size)
+ls | sort-by(f => f.name.length)
+```
+
 ### first and last
 
 `first [n]` keeps the first `n` items of a list, and `last [n]` keeps the last `n`. Without a number, they keep one.
@@ -117,6 +143,15 @@ ls | last 10
 ```
 
 `first` stops reading as soon as it has enough, so `yes | first 3` ends.
+
+### parallel
+
+`parallel(fn)` is `map` on all the cores of your computer: it runs the function on several items at a time. The results
+keep the order of the items. See [Background and parallel work](../guide/background-and-parallel.md).
+
+```fresh
+1..100 | parallel(n => n * n)
+```
 
 ### from
 
@@ -152,40 +187,6 @@ template must match as written. Lines that don't match are left out.
 
 ```fresh
 git log "--format=%h: %an" | parse "{hash}: {author}"
-```
-
-### filter
-
-`filter(fn)` keeps the items for which the function returns `true`.
-
-```fresh
-ls | filter(f => f.size > 1mb)
-```
-
-### map
-
-`map(fn)` replaces each item with the result of the function.
-
-```fresh
-ls | map(f => f.name)
-```
-
-### sort-by
-
-`sort-by(field)` sorts a table by one of its fields, from small to large. `sort-by(fn)` sorts by the result of a function.
-
-```fresh
-ls | sort-by(size)
-ls | sort-by(f => f.name.length)
-```
-
-### parallel
-
-`parallel(fn)` is `map` on all the cores of your computer: it runs the function on several items at a time. The results
-keep the order of the items. See [Background and parallel work](../guide/background-and-parallel.md).
-
-```fresh
-1..100 | parallel(n => n * n)
 ```
 
 ## See also

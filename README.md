@@ -1,10 +1,32 @@
 # fresh
 
-An ergonomic, user-friendly shell written in Rust. Commands work the way you know from bash, without its traps.
+[![CI](https://github.com/daniprol/fresh/actions/workflows/ci.yml/badge.svg)](https://github.com/daniprol/fresh/actions/workflows/ci.yml)
+
+**A friendlier shell, written in Rust.** Commands and pipes work the way you know from Bash. Scripts read like Python or
+JavaScript, tables are real data, and a failed command stops the rest.
+
+**[Documentation](https://daniprol.github.io/fresh/)** · **[Five-minute tour](https://daniprol.github.io/fresh/getting-started/first-steps/)** · **[Quickstart](#quickstart)**
+
+![A recording of the prompt: ls gives a table that is filtered by size, Tab completes a field of Cargo.toml, and a mistyped cd stops the rm after it](docs/images/demo.gif)
+
+## Why another shell?
+
+**You ask for what you want, by name.** `ls` gives a table, and a size is a size. These list the files over 1 MB,
+smallest first:
+
+```bash
+ls | filter(f => f.size > 1mb) | sort-by(size)                         # fresh
+find . -maxdepth 1 -type f -size +1M -printf '%s %f\n' | sort -n       # Bash
+```
+
+**Mistakes stop early.** In `cd build; rm -r *`, Bash still runs `rm` when there is no `build` folder. fresh doesn't.
+
+**Your programs keep working.** `git`, `docker` and `grep` run as always. So do your Bash scripts, because their first
+line (`#!/bin/bash`) picks the shell that runs them.
 
 ## Quickstart
 
-You need [Rust](https://rustup.rs) 1.95 or newer, on Linux or macOS.
+You need Linux or macOS, [Git](https://git-scm.com) and [Rust](https://rustup.rs) 1.95 or newer.
 
 ```bash
 git clone https://github.com/daniprol/fresh
@@ -12,124 +34,98 @@ cd fresh
 cargo run --release
 ```
 
-Then use it like any shell:
+The first build takes a minute or two. Then you are in the shell, where all of these work:
 
 ```bash
-~/fresh ❯ ls -la | grep Cargo
-~/fresh ❯ cd src
-~/fresh/src ❯ echo "wildcards work too:" *.rs
-~/fresh/src ❯ cd -
-~/fresh ❯ exit
+git status                                                            # any program
+ls -la | grep Cargo                                                   # pipes
+ls src | sort-by(size) | last 3                                       # the three largest files
+open Cargo.toml                                                       # also JSON, YAML and CSV
+df | detect columns | first 3                                         # the text of a program, as a table
+git log "--format=%an: %s" | parse "{author}: {title}" | first 3      # or with a template
+ls | to json                                                          # and back to text
+exit
 ```
 
-The prompt helps while you type:
+Commands turn green while you type if they exist, <kbd>Tab</kbd> completes, and <kbd>→</kbd> accepts the gray suggestion
+from your history.
 
-- **Colors** tell you if a command exists (green) or not (red) before you run it.
-- **Suggestions** from your history appear in gray. Press <kbd>→</kbd> to accept one.
-- <kbd>Tab</kbd> completes commands, files, variables and the fields of an object.
-- **Errors** point at the exact spot:
-
-  ```text
-  ~/fresh ❯ ls -la | gerp Cargo
-    × command not found: gerp
-     ╭────
-   1 │ ls -la | gerp Cargo
-     ·          ────
-     ╰────
-  ```
-
-It also runs code and scripts:
-
-```bash
-fresh -c "git status"
-fresh deploy.fresh
-```
-
-## Structured data
-
-`ls` and `open` give data, not text. It shows as a table:
-
-```text
-~/fresh ❯ ls src/builtins | first 3
-╭────────────┬─────────────────────────┬──────┬───────┬─────────────────────╮
-│ name       │ path                    │ type │ size  │ modified            │
-├────────────┼─────────────────────────┼──────┼───────┼─────────────────────┤
-│ core.rs    │ src/builtins/core.rs    │ file │ 5.1kb │ 2026-12-24 18:30:00 │
-│ files.rs   │ src/builtins/files.rs   │ file │ 4.8kb │ 2026-12-24 18:30:00 │
-│ formats.rs │ src/builtins/formats.rs │ file │  12kb │ 2026-12-24 18:30:00 │
-╰────────────┴─────────────────────────┴──────┴───────┴─────────────────────╯
-```
-
-Ask for what you want, with functions like the ones in JavaScript:
-
-```bash
-ls | filter(f => f.size > 1mb) | sort-by(size) | map(f => f.name)
-
-limit = 500kb
-large = f => f.size > limit
-ls src | filter(large) | first(3)
-```
-
-The output of any program can become data too:
-
-```bash
-open Cargo.toml                                    # also JSON, YAML and CSV
-docker ps | detect columns                         # text in columns
-cat /etc/passwd | parse "{user}:{_}:{uid}:{rest}"  # a template for each line
-curl -s https://api.github.com/repos/daniprol/fresh | from json
-ps aux | detect columns | last 5 | to json         # or csv, yaml
-```
-
-With a flag, `ls -la` and `sort -n` are the Unix programs you know.
+To start it from anywhere with `fresh`, run `cargo install --path . --locked`. Keep your current login shell, though:
+fresh is young.
 
 ## Scripts
 
-It reads like Python or JavaScript, and runs commands like a shell:
+Save this as `deploy.fresh`, and run it with `fresh deploy.fresh`:
 
 ```bash
-fn deploy(target, branch = "main") {
+fn deploy(host, folder = "/var/www") {
     try {
-        git checkout $branch
-        npm run build > build.log
-        rsync -a dist/ "${target}:/var/www"
+        rsync -a dist/ "${host}:${folder}"
+        echo "${host} is up to date"
     } catch (err) {
-        echo "${target} failed with code ${err.code}: ${err.stderr}"
+        echo "${host} failed with code ${err.code}"
         exit 1
     }
 }
 
+branch = $(git branch --show-current)          # the output of a command
+if branch != "main" {
+    echo "Switch to main first, this is ${branch}"
+    exit 1
+}
+
+npm run build > build.log                      # stops here if the build fails
 for host in ["web-1", "web-2"] {
     deploy $host
 }
+```
 
-branch = $(git branch --show-current)       # the output of a command
-server = spawn { npm run dev }              # in the background
-ls *.png | parallel(f => convert $f "${f.stem}.webp")   # on every core
+Work can also run at the same time:
+
+```bash
+server = spawn { npm run dev }                             # in the background
+ls *.png | parallel(f => convert $f "${f.stem}.webp")      # on every core
 server.kill()
 ```
 
-The [guide](https://daniprol.github.io/fresh/guide/control-flow/) explains each part.
+## Coming from Bash
 
-## What is different from bash
+| Bash | fresh |
+| --- | --- |
+| `name="Ada"` | `name = "Ada"` |
+| `rm "$file"` | `rm $file`, which is safe with spaces |
+| `export PORT=3000` | `env.PORT = 3000` |
+| `build && deploy` | `build; deploy` |
+| `npm test > all.log 2>&1` | `npm test all> all.log` |
+| `if [[ $count -gt 10 ]]; then ... fi` | `if count > 10 { ... }` |
 
-- **A failure stops the rest.** `cd build; rm -r *` deletes nothing if there is no `build` folder. You don't need
-  `&&` or `set -e`.
-- **A failure anywhere in a pipeline counts**, not only in the last command.
-- **Errors say where they happened**, and a script with a syntax error doesn't run at all.
-- **Quotes are simple.** `'text'` and `r"text"` are taken literally, and `"text"` understands escapes like `\n`.
+fresh is not POSIX compatible, on purpose. The [cheat sheet](https://daniprol.github.io/fresh/getting-started/coming-from-bash/)
+has the rest, and the [design decisions](https://daniprol.github.io/fresh/internals/design-decisions/) explain what each
+choice costs.
 
-fresh is not POSIX compatible, on purpose. Your existing scripts still run, because their first line (`#!/bin/bash`)
-picks the program that runs them.
+## How it works
+
+```text
+code ──lexer──▶ tokens ──parser──▶ syntax tree ──evaluator──▶ built-in commands
+                                                         └──▶ external programs
+```
+
+- **Written to be read**, also if you have never used Rust. Start with the map at the top of [`src/main.rs`](src/main.rs).
+- **Two kinds of pipes.** Built-in commands hand each other values in memory. Programs are connected by the operating
+  system, so a 10 GB log never fills the memory of the shell.
+- **Tested from the outside.** Besides the unit tests, there are tests that run scripts through the real program and
+  type into a real prompt. Another one checks the syntax of every example in the docs.
+
+The [architecture page](https://daniprol.github.io/fresh/internals/architecture/) follows one command from the key press
+to the running programs, and [`DESIGN.md`](DESIGN.md) lists the detailed rules.
 
 ## Development
 
 ```bash
 cargo test
-uv tool install prek && prek install   # git hooks: format and check on commit, lint and test on push
+uv tool install prek && prek install    # checks on every commit and push
+uvx zensical serve                      # preview the docs
 ```
-
-The code is meant to be easy to read even if you have never used Rust. Start with the map at the top of
-[`src/main.rs`](src/main.rs). [`DESIGN.md`](DESIGN.md) explains the design choices.
 
 ## License
 

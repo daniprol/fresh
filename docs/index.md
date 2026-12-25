@@ -20,53 +20,7 @@ It is written in Rust, in code you can read even if you have never used Rust.
 
 </div>
 
-## Works today
-
-The core shell runs your programs, connects them with pipes, and stops when something goes wrong.
-
-```fresh
-cd build; rm -r *
-```
-
-What if there is no `build` folder? Bash carries on and deletes the files in the folder you are in.
-In fresh, nothing is deleted.
-
-<div class="grid cards" markdown>
-
--   :lucide-shield-check: **Safe by default**
-
-    ---
-
-    A failing command stops the script, anywhere in a pipeline. No `set -e` to remember.
-
--   :lucide-workflow: **Large data, little memory**
-
-    ---
-
-    The operating system connects your programs directly, so a 10 GB log never fills the shell's memory.
-
--   :lucide-message-circle-warning: **Errors that help**
-
-    ---
-
-    `deploy.fresh:3:1: command not found: gti` tells you what went wrong, and where.
-
--   :lucide-file-check: **Your scripts still run**
-
-    ---
-
-    Scripts that start with `#!/bin/bash` run in Bash, as before. You don't have to rewrite anything.
-
-</div>
-
-[Take the five-minute tour](getting-started/first-steps.md)
-
-Data keeps its shape, too. `ls` and `open` give you a table, and so does the output of any program once you
-[convert it](guide/converting-text-to-data.md):
-
-```fresh
-docker ps | detect columns | first 5
-```
+![A recording of the prompt: ls gives a table that is filtered by size, Tab completes a field of Cargo.toml, and a mistyped cd stops the rm after it](images/demo.gif){ .demo }
 
 ## Ask for what you want
 
@@ -83,7 +37,64 @@ The same question in Bash:
 find . -maxdepth 1 -type f -size +1M -printf '%f\n' | sort
 ```
 
+The output of any other program becomes a table once you [convert it](guide/converting-text-to-data.md):
+
+```fresh
+docker ps | detect columns | first 5
+```
+
 [Read about structured data](guide/structured-data.md)
+
+## Trust your scripts
+
+```fresh
+cd build; rm -r *
+```
+
+What if there is no `build` folder? Bash carries on and deletes the files in the folder you are in.
+In fresh, nothing is deleted.
+
+<div class="grid cards" markdown>
+
+-   :lucide-shield-check: **Safe by default**
+
+    ---
+
+    A failing command stops the script, anywhere in a pipeline. No `set -e` to remember.
+
+-   :lucide-message-circle-warning: **Errors that help**
+
+    ---
+
+    `deploy.fresh:3:1: command not found: gti` tells you what went wrong, and where.
+
+-   :lucide-workflow: **Large data, little memory**
+
+    ---
+
+    The operating system connects your programs directly, so a 10 GB log never fills the shell's memory.
+
+-   :lucide-file-check: **Your Bash scripts still run**
+
+    ---
+
+    Scripts that start with `#!/bin/bash` run in Bash, as before. You don't have to rewrite anything.
+
+</div>
+
+And when you write a new one, it reads like Python or JavaScript:
+
+```fresh
+for host in ["web-1", "web-2"] {
+    try {
+        ssh $host uptime
+    } catch (err) {
+        echo "${host} failed with code ${err.code}"
+    }
+}
+```
+
+[Take the five-minute tour](getting-started/first-steps.md)
 
 ## Find your way
 

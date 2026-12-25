@@ -49,10 +49,10 @@ You are now inside fresh. Type `exit` to go back to the shell you came from.
 To start fresh from any folder, install it with Cargo. Run this inside the cloned folder:
 
 ```console
-$ cargo install --path .
+$ cargo install --path . --locked
 ```
 
-Cargo puts the program in its own `bin` folder, which is `~/.cargo/bin` by default. The rustup
+`--locked` builds with the exact versions of the libraries that fresh is tested with. Cargo puts the program in its own `bin` folder, which is `~/.cargo/bin` by default. The rustup
 installer normally adds that folder to your `PATH`, so you can now type:
 
 ```console
@@ -80,8 +80,8 @@ There are three reasons:
 - **Other programs rely on your login shell.** For example, `ssh host command` runs the command
   through the login shell on the remote machine. Many tools expect that shell to understand POSIX
   syntax, and fresh does not aim to.
-- **Most of the language is not there yet.** Today fresh runs commands and pipes. Variables, redirections
-  and control flow [come later](../roadmap.md).
+- **Some habits don't work here.** There is no startup file, no `alias` and no `fg`. See
+  [what is left out](../roadmap.md#left-out-for-now).
 - **A bug could lock you out.** If your login shell fails to start, you may not be able to open a
   terminal to fix it. If fresh fails inside another shell, you are back at your old prompt.
 
@@ -91,7 +91,7 @@ Get the latest code and install it again, from the cloned folder:
 
 ```console
 $ git pull
-$ cargo install --path .
+$ cargo install --path . --locked
 ```
 
 If you run fresh from `target/release` instead, replace the second command with

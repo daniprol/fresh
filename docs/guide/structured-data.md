@@ -141,8 +141,8 @@ ls | sort-by(size)
 `reverse` turns a list around. `first` and `last` keep part of it:
 
 ```fresh
-ls | sort-by(name) | first(10)
-ls | sort-by(size) | last(3)
+ls | sort-by(name) | first 10
+ls | sort-by(size) | last 3
 ```
 
 ## Read data files with `open`
